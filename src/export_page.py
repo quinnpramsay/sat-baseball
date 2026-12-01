@@ -11,9 +11,10 @@ from answer_keys import KEYS, TAG
 
 OFFICIAL = "graded"  # Graded Contact
 SECTIONS = KEYS[OFFICIAL].sections
+SCORES = "v7_graded_weighted"  # Graded Contact sections, optimally weighted total (section_weights.py)
 
 
-def main(tag=TAG[OFFICIAL]):
+def main(tag=SCORES):
     OUT.mkdir(exist_ok=True)
     rows = []
     for side in ("hitter", "pitcher"):
@@ -75,13 +76,15 @@ def validation(tag="v1_true_outcomes"):
     print(len(rows), "validation rows")
 
 
-def scale(tag=TAG[OFFICIAL]):
+def scale(tag=SCORES):
     """Scale facts quoted on the page (points per SD, points per .010 of wOBA)."""
     out = {}
     for side in ("hitter", "pitcher"):
         info = json.loads((RES / f"{side}_scale_{tag}.json").read_text())
         out[side[0]] = {"pts_sd": round(info["points_per_sd"]),
                         "pts_010": round(info["points_per_001_value"] * 10)}
+    wts = json.loads((RES / f"section_weights_{tag}.json").read_text())
+    out["weights"] = {side[0]: wts[side]["weights_share"] for side in ("hitter", "pitcher")}
     with open(OUT / "scale.json", "w") as f:
         json.dump(out, f)
     print("scale", out)

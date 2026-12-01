@@ -6,18 +6,20 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
 OUT = RES / "page" / "answer_keys.html"
-KEYS = ["true", "contact", "expected", "re24", "graded", "ensemble"]
+KEYS = ["true", "contact", "expected", "re24", "graded", "ensemble", "weighted"]
 NAME = {"true": "True outcomes (v1)", "contact": "Contact quality", "expected": "Expected outcomes",
         "re24": "RE24 run value", "graded": "Graded Contact", "ensemble": "Ensemble (average)",
+        "weighted": "Graded Contact, weighted",
         "raw xwoba": "Raw season xwOBA"}
-SHORT = {"true": "True", "contact": "Contact", "expected": "Expected", "re24": "RE24", "graded": "Graded",
+SHORT = {"true": "True", "contact": "Contact", "expected": "Expected", "re24": "RE24", "graded": "Graded", "weighted": "Weighted",
          "ensemble": "Average", "raw xwoba": "Raw xwOBA"}
 METRICS = [("reliability", "Reliability (odd vs even games)"), ("stability", "Same player, next season"),
            ("predict woba", "Predicts next-season wOBA"), ("predict xwoba", "Predicts next-season xwOBA"),
            ("predict re24", "Predicts next-season RE24/PA"), ("predict avg", "Prediction, average of 3"),
            ("park r", "Tracks home-park run level")]
 TAGS = {"true": "v1_true_outcomes", "contact": "v2_contact_quality", "expected": "v3_expected_outcomes",
-        "re24": "v4_re24", "graded": "v5_graded_contact"}
+        "re24": "v4_re24", "graded": "v5_graded_contact",
+        "weighted": "v7_graded_weighted"}
 
 comp = pd.read_csv(RES / "comparison.csv")
 diffs = pd.read_csv(RES / "comparison_diffs.csv")
@@ -171,33 +173,34 @@ ul {{ padding-left: 20px; margin: 0; display: grid; gap: 8px; max-width: 70ch; }
 <header>
   <div class="eyebrow">Baseball Aptitude Scores · Answer-key experiment · MLB 2021–2026</div>
   <h1>Which Answer Key Grades Best</h1>
-  <p class="lede">The same test (40 pitcher archetypes, 26 hitter archetypes, the same environment controls) was graded six ways, always with one definition of success shared by hitters and pitchers. Each version was refit on odd and even games separately, then checked against the following season on the same players, with 95% bootstrap intervals on every difference.</p>
+  <p class="lede">The same test (40 pitcher archetypes, 26 hitter archetypes, the same environment controls) was graded six ways (plus an optimally weighted version of Graded Contact), always with one definition of success shared by hitters and pitchers. Each version was refit on odd and even games separately, then checked against the following season on the same players, with 95% bootstrap intervals on every difference.</p>
 </header>
 
 <section class="verdict" aria-label="Verdict">
+  <div class="v"><div class="who">Official</div><div class="pick">Graded Contact, weighted</div>
+    <p>Graded Contact's six sections, with each section's weight in the total learned from the data. Most reliable and most stable on both sides (reliability {v('hitter','weighted','reliability')} / {v('pitcher','weighted','reliability')}); for pitchers it also predicts next season best of all seven ({v('pitcher','weighted','predict avg')}).</p></div>
   <div class="v"><div class="who">One key for both</div><div class="pick">Graded Contact</div>
     <p>Contact class plus xwOBA within the class. Best of all six for hitters (reliability {v('hitter','graded','reliability')}, prediction {v('hitter','graded','predict avg')}) and close behind contact quality for pitchers (reliability {v('pitcher','graded','reliability')} vs {v('pitcher','contact','reliability')}).</p></div>
-  <div class="v"><div class="who">Runner-up</div><div class="pick">Contact quality</div>
-    <p>Best for pitchers, but it costs hitters {fmt(diffs.query("side=='hitter' and key=='graded' and vs=='contact' and metric=='predict avg'")['diff'].iloc[0])} in prediction against Graded Contact, a significant gap.</p></div>
   <div class="v drop"><div class="who">Drop</div><div class="pick">RE24 and averaging</div>
     <p>RE24 is worst everywhere. Averaging the contact and expected scores is never best on either side.</p></div>
 </section>
 
 <section>
-  <h2>The six versions</h2>
+  <h2>The seven versions</h2>
   <div class="keys">
     <div><b>True outcomes (v1)</b><span>What happened: K, walk/HBP, HR, hit on a ball in play, extra bases.</span></div>
     <div><b>Contact quality</b><span>K and walks as v1. Batted balls graded by Statcast contact class: barrel, solid, flare/burner, or weak/topped/under.</span></div>
     <div><b>Expected outcomes</b><span>K and walks as v1. Each batted ball graded by its xwOBA from exit velocity and launch angle.</span></div>
     <div><b>RE24 run value</b><span>One section: the change in run expectancy across the 24 base-out states, plus runs scored.</span></div>
     <div><b>Graded Contact</b><span>Contact quality's barrel, solid and flare sections, plus one more: each ball's xwOBA compared with the average for its contact class. A 112 mph barrel beats a 98 mph barrel. Each test learns how much of that detail is skill.</span></div>
+    <div><b>Graded Contact, weighted</b><span>Same answer key and sections. Starting from the run-value total, the weights on each section are learned from how well they predict the player's actual wOBA in his other half of games. Same method for hitters and pitchers; each side gets its own fitted weights.</span></div>
     <div><b>Ensemble (average)</b><span>The contact-quality and expected-outcomes scores averaged 50/50, the same for everyone. No new model.</span></div>
   </div>
 </section>
 
 <section>
   <h2>Hitters</h2>
-  <div class="legend"><span>Highlighted: best of the six versions.</span><span>Raw season xwOBA shown for reference.</span><span>Park row: closer to 0 is fairer.</span></div>
+  <div class="legend"><span>Highlighted: best of the seven versions.</span><span>Raw season xwOBA shown for reference.</span><span>Park row: closer to 0 is fairer.</span></div>
   {main_table('hitter')}
 </section>
 
@@ -211,14 +214,18 @@ ul {{ padding-left: 20px; margin: 0; display: grid; gap: 8px; max-width: 70ch; }
   <h2>Gain over v1, with 95% intervals</h2>
   <div class="legend"><span class="win">Green: significantly better</span><span class="loss">Red: significantly worse</span><span>Grey: interval includes zero</span></div>
   <div class="two">
-    <div><p class="eyebrow">Hitters</p>{diff_table('hitter', 'true', ['contact', 'expected', 're24', 'graded', 'ensemble'], DIFF_METRICS)}</div>
-    <div><p class="eyebrow">Pitchers</p>{diff_table('pitcher', 'true', ['contact', 'expected', 're24', 'graded', 'ensemble'], DIFF_METRICS)}</div>
+    <div><p class="eyebrow">Hitters</p>{diff_table('hitter', 'true', ['contact', 'expected', 're24', 'graded', 'ensemble', 'weighted'], DIFF_METRICS)}</div>
+    <div><p class="eyebrow">Pitchers</p>{diff_table('pitcher', 'true', ['contact', 'expected', 're24', 'graded', 'ensemble', 'weighted'], DIFF_METRICS)}</div>
   </div>
 </section>
 
 <section class="two">
   <div>
-    <h2>Head to head: Graded Contact vs its two parts</h2>
+    <h2>Optimal weights vs run-value weights</h2>
+    <p>Positive means the weighted total is ahead. Weights for the reliability test come from other players only.</p>
+    <p class="eyebrow">Hitters</p>{diff_table('hitter', 'graded', ['weighted'], DIFF_METRICS)}
+    <p class="eyebrow" style="margin-top:14px">Pitchers</p>{diff_table('pitcher', 'graded', ['weighted'], DIFF_METRICS)}
+    <h2 style="margin-top:28px">Head to head: Graded Contact vs its two parts</h2>
     <p>Positive means Graded Contact is ahead.</p>
     <p class="eyebrow">Hitters</p>{diff_table('hitter', 'contact', ['graded'], DIFF_METRICS).replace('<th scope="row">Graded Contact</th>', '<th scope="row">vs contact</th>')}{diff_table('hitter', 'expected', ['graded'], DIFF_METRICS).replace('<th scope="row">Graded Contact</th>', '<th scope="row">vs expected</th>')}
     <p class="eyebrow" style="margin-top:14px">Pitchers</p>{diff_table('pitcher', 'contact', ['graded'], DIFF_METRICS).replace('<th scope="row">Graded Contact</th>', '<th scope="row">vs contact</th>')}{diff_table('pitcher', 'expected', ['graded'], DIFF_METRICS).replace('<th scope="row">Graded Contact</th>', '<th scope="row">vs expected</th>')}

@@ -20,7 +20,7 @@ import pandas as pd
 
 from answer_keys import TAG as KEY_TAG
 
-TAG = {**KEY_TAG, "ensemble": "v6_ensemble"}
+TAG = {**KEY_TAG, "ensemble": "v6_ensemble", "weighted": "v7_graded_weighted"}
 KEYS = list(TAG)  # every graded version, including the score-average ensemble
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -127,12 +127,14 @@ def main():
             lo, hi = np.percentile(smp[(who, metric)], [2.5, 97.5])
             rows.append(dict(side=side, measure=who, metric=metric, value=v, lo=lo, hi=hi,
                              n=n_of.get(metric, len(yy))))
-            for base in ("true", "expected", "contact", "raw xwoba"):
+            for base in ("true", "expected", "contact", "graded", "raw xwoba"):
                 if who not in KEYS or who == base:
                     continue
                 if base == "expected" and who not in ("contact", "graded", "ensemble"):
                     continue
-                if base == "contact" and who not in ("graded", "ensemble"):
+                if base == "contact" and who not in ("graded", "ensemble", "weighted"):
+                    continue
+                if base == "graded" and who != "weighted":
                     continue
                 if (base, metric) not in pt:  # raw stats have no split-half refit
                     continue

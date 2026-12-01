@@ -186,7 +186,12 @@ a { color: var(--accent); }
       <h3>One answer key for everyone</h3>
       <p>Hitters and pitchers are graded by exactly the same rules. The model learns, separately for each test, how much each layer is real skill. For hitters both layers count. For pitchers the grade carries almost all of it, and the within-grade layer mostly washes out as noise. Strikeouts and walks are graded as they happened, since nothing comes between the player and those results.</p>
       <h3>From answers to a score</h3>
-      <p>Each grade is worth its league-average xwOBA, shifted by the player's within-grade edge. The total score is the wOBA a player would be expected to post on one standard test (the league-wide mix of archetypes) in a neutral park, with an average defense, catcher and umpire.</p>
+      <p>Each section is scored on its own first: the player's ability on strikeouts, walks, barrels, solid contact, flares and the within-grade edge, measured on one standard test (the league-wide mix of archetypes) in a neutral park, with an average defense, catcher and umpire.</p>
+      <p>The total then combines the six sections with <b>optimal weights</b>. It starts from each section's run value (a barrel is worth far more than a weak grounder) and then learns how much each section should count, based on how well it predicts what a player actually does in games the model never saw. The weights were learned by scoring each player on half of his games (odd or even) and matching his real wOBA in the other half. A section that is real skill, like strikeouts, counts a lot. A section that is mostly luck, like flare rate for pitchers, counts little. The total is a projection of true-talent wOBA. Hitters and pitchers are graded by the same rules, but each side gets its own weights, because the same section is not equally real skill for both.</p>
+      <div class="grades" style="margin:6px 0 12px"><table>
+        <thead><tr><th>Section</th><th class="num">Hitters</th><th class="num">Pitchers</th></tr></thead>
+        <tbody id="weight-rows"><tr><td colspan="3" class="muted">Loading weights…</td></tr></tbody>
+      </table></div>
       <p class="muted">Graded Contact was picked after testing six ways of grading the same test, from actual results to RE24 run value. <a href="https://claude.ai/artifact/RQf83Hyqq6zs1Zg6EiAKrK" target="_blank" rel="noopener">See how it was tested</a>.</p>
     </div>
     <div>
@@ -324,6 +329,11 @@ function refresh(keepSel) {
 
 function renderScale(sc) {
   if (!sc) return;
+  if (sc.weights) {
+    const pct = (x) => `${Math.round(100 * x)}%`;
+    $("weight-rows").innerHTML = SEC.map((s) =>
+      `<tr><td>${LABELS.h[s][0]}<span class="muted"> / ${LABELS.p[s][0]}</span></td><td class="num">${pct(sc.weights.h[s])}</td><td class="num">${pct(sc.weights.p[s])}</td></tr>`).join("");
+  }
   const li = document.createElement("li");
   li.textContent = `One standard deviation among regulars is about ${sc.h.pts_sd} points for hitters and ${sc.p.pts_sd} for pitchers. `
     + `.010 of wOBA is about ${sc.h.pts_010} points for hitters and ${sc.p.pts_010} for pitchers.`;

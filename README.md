@@ -59,6 +59,26 @@ grade is worth its league-average xwOBA shifted by the player's within-grade edg
 | Predicts next season (avg r with wOBA, xwOBA, RE24/PA) | 0.605 | 0.459 |
 | Tracks home-park run level (r, want ≈ 0) | −0.020 | 0.046 |
 
+### Optimal section weights
+
+The total starts from each section's run value and then learns how much each section
+counts (`src/section_weights.py`): one half of a player's games (odd/even) is used to
+predict his actual wOBA in the other half. Same method for hitters and pitchers, each
+with its own fitted weights. Effective share of the total:
+
+| Section | Hitters | Pitchers |
+|---|---|---|
+| Strikeouts | 28% | 51% |
+| Walks / HBP | 15% | 14% |
+| Barrels | 32% | 15% |
+| Solid contact | 9% | 8% |
+| Flares / weak contact | 3% | 9% |
+| Within-grade edge | 13% | 4% |
+
+Against the run-value total alone: reliability +0.032 / +0.045 (hitters / pitchers),
+next-season stability +0.032 / +0.045, next-season prediction +0.000 / +0.015 (CI
++0.001 to +0.029). Official scores: reliability 0.798 / 0.748, stability 0.731 / 0.607.
+
 ## How Graded Contact was chosen
 
 ### First build: true outcomes (v1)

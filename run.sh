@@ -12,5 +12,6 @@ $PY archetypes.py
 $PY batter_archetypes.py
 $PY score.py --key $KEY --rebuild-pa
 $PY validate.py --key $KEY
+[ "$KEY" = graded ] && $PY section_weights.py   # optimal section weights for the total
 $PY describe_archetypes.py > ../results/archetypes_readable.txt
 $PY export_page.py
