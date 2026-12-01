@@ -52,28 +52,30 @@ experiment.
 
 ## Answer-key experiment
 
-The same test graded four ways (`src/answer_keys.py`), compared on the same
+The same test graded six ways, always with one definition of success for hitters
+and pitchers (`src/answer_keys.py`, `src/make_ensemble.py`), compared on the same
 players by `src/compare.py` with 95% bootstrap intervals:
 
-| | True outcomes (v1) | Contact quality | Expected outcomes | RE24 |
-|---|---|---|---|---|
-| Hitters: reliability | 0.598 | **0.759** | 0.747 | 0.545 |
-| Hitters: next-season stability | 0.556 | **0.688** | 0.681 | 0.530 |
-| Hitters: prediction (avg of wOBA, xwOBA, RE24) | 0.514 | 0.577 | **0.597** | 0.521 |
-| Pitchers: reliability | 0.540 | **0.717** | 0.646 | 0.388 |
-| Pitchers: next-season stability | 0.492 | **0.587** | 0.529 | 0.306 |
-| Pitchers: prediction (avg) | 0.420 | **0.472** | 0.453 | 0.314 |
+| | True (v1) | Contact quality | Expected (xwOBA) | RE24 | **Blend** | Average of contact + expected |
+|---|---|---|---|---|---|---|
+| Hitters: reliability | 0.598 | 0.759 | 0.747 | 0.545 | **0.766** | 0.759 |
+| Hitters: next-season stability | 0.556 | 0.688 | 0.681 | 0.530 | **0.700** | 0.690 |
+| Hitters: prediction (avg of wOBA, xwOBA, RE24) | 0.514 | 0.577 | 0.597 | 0.521 | **0.605** | 0.595 |
+| Pitchers: reliability | 0.540 | **0.717** | 0.646 | 0.388 | 0.703 | 0.692 |
+| Pitchers: next-season stability | 0.492 | **0.587** | 0.529 | 0.306 | 0.562 | 0.565 |
+| Pitchers: prediction (avg) | 0.420 | **0.472** | 0.453 | 0.314 | 0.459 | 0.466 |
 
-- **Pitchers: contact quality** wins every test (reliability +0.071 over expected, CI 0.052 to 0.094).
-- **Hitters: expected outcomes** predicts next season best (+0.020 over contact quality,
-  CI 0.005 to 0.036); reliability and stability are a tie. It also beats raw season
-  xwOBA (prediction +0.018, CI 0.009 to 0.028), which v1 did not.
-- **RE24** is worst: base-out sequencing adds luck, especially for pitchers.
-- Every key is park-neutral (|r| ≤ 0.06), against 0.17 to 0.33 for raw wOBA.
+**The Blend** grades batted balls by contact class (barrel / solid / flare tree) plus
+each ball's xwOBA beyond its class average. It is best of all six for hitters
+(prediction +0.028 over contact quality, CI 0.016 to 0.040) and close behind contact
+quality for pitchers (reliability −0.014, CI −0.028 to −0.002; prediction −0.013, CI
+−0.027 to 0.002). It beats raw season xwOBA for hitters (prediction +0.026, CI 0.013 to
+0.038) and on pitcher stability (+0.072, CI 0.036 to 0.108). RE24 is worst. Every
+version is park-neutral (|r| ≤ 0.06), against 0.17 to 0.33 for raw wOBA.
 
 ## Next
 
-- Adopt the winners: expected outcomes for hitters, contact quality for pitchers.
+- Adopt the Blend as the official answer key and rebuild the score report on it.
 - Defense and baserunning sections, weighted by their importance relative to hitting.
 - 2PL slopes and the number of archetypes chosen by held-out fit.
 

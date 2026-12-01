@@ -18,7 +18,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from answer_keys import KEYS, TAG
+from answer_keys import TAG as KEY_TAG
+
+TAG = {**KEY_TAG, "ensemble": "v6_ensemble"}
+KEYS = list(TAG)  # every graded version, including the score-average ensemble
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
@@ -124,8 +127,12 @@ def main():
             lo, hi = np.percentile(smp[(who, metric)], [2.5, 97.5])
             rows.append(dict(side=side, measure=who, metric=metric, value=v, lo=lo, hi=hi,
                              n=n_of.get(metric, len(yy))))
-            for base in ("true", "expected", "raw xwoba"):
-                if who not in KEYS or who == base or (base == "expected" and who != "contact"):
+            for base in ("true", "expected", "contact", "raw xwoba"):
+                if who not in KEYS or who == base:
+                    continue
+                if base == "expected" and who not in ("contact", "blend", "ensemble"):
+                    continue
+                if base == "contact" and who not in ("blend", "ensemble"):
                     continue
                 if (base, metric) not in pt:  # raw stats have no split-half refit
                     continue
@@ -141,7 +148,7 @@ def main():
     res.to_csv(RES / "comparison.csv", index=False)
     dif.to_csv(RES / "comparison_diffs.csv", index=False)
     piv = res[res["measure"].isin(KEYS)].pivot_table(index=["side", "metric"], columns="measure", values="value")
-    print(piv[list(KEYS)].round(3).to_string())
+    print(piv[[k for k in KEYS if k in piv.columns]].round(3).to_string())
     print(dif.round(3).to_string(index=False))
 
 

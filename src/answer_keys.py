@@ -6,6 +6,9 @@
             Each class is worth its league-average actual wOBA.
   expected  Expected outcomes. K and BB as v1; each batted ball graded by its
             xwOBA (EV + launch angle, sprint speed on some grounders) instead of the result.
+  blend     Contact class (barrel / solid / flare tree) PLUS xwOBA within the class:
+            the same answer key for hitters and pitchers; each test learns how much of
+            the within-class detail is skill.
   re24      Run value. One section: the change in run expectancy over the 24
             base-out states plus runs scored, summed over the PA.
 
@@ -35,6 +38,8 @@ class Key:
     make_value: Callable            # pa -> value(P) function
     label: str = ""
     section_labels: dict = field(default_factory=dict)
+    offset: Callable = None         # (pa, section) -> per-row fixed offset, or None
+    raw_eta: set = field(default_factory=set)  # sections whose value() needs the linear predictor
 
 
 # ---------- true outcomes (v1) ----------
@@ -117,6 +122,50 @@ def _expected_value(pa):
     return value
 
 
+# ---------- blend: contact class + xwOBA within class ----------
+CLASS_OF = {6: 6, 5: 5, 4: 4, 3: 3, 2: 3, 1: 3}  # 3 = weak / topped / under
+
+
+def _class_xw(pa):
+    """League mean xwOBA by contact class (the 'expected' value of each class)."""
+    b = pa[_bbe_tracked(pa)]
+    return b.groupby(b["lsa"].map(CLASS_OF))["xwoba"].mean()
+
+
+def _class_logit(pa):
+    m = (_class_xw(pa) / XW_MAX).clip(1e-4, 1 - 1e-4)
+    return np.log(m / (1 - m))
+
+
+def _blend_rows(pa, s):
+    if s != "within":
+        return _contact_rows(pa, s)
+    return _bbe_tracked(pa), (pa["xwoba"].clip(0, XW_MAX) / XW_MAX)
+
+
+def _blend_offset(pa, s):
+    """Within-class section: start each ball at its class average, so theta measures
+    quality BEYOND the contact class (no double counting with barrel/solid/flare)."""
+    if s != "within":
+        return None
+    return pa["lsa"].map(CLASS_OF).map(_class_logit(pa)).fillna(0).to_numpy()
+
+
+def _blend_value(pa):
+    w_bb = pa.loc[pa["outcome"].eq("BB"), "woba_value"].mean()
+    L = _class_logit(pa)
+
+    def value(P):  # P["within"] is the linear predictor (see raw_eta)
+        k = P["contact"]
+        bb = (1 - k) * P["eye"]
+        bbe = (1 - k) * (1 - P["eye"])
+        X = {c: XW_MAX / (1 + np.exp(-(L[c] + P["within"]))) for c in (3, 4, 5, 6)}
+        pb, ps, pf = P["barrel"], P["solid"], P["flare"]
+        on_contact = pb * X[6] + (1 - pb) * (ps * X[5] + (1 - ps) * (pf * X[4] + (1 - pf) * X[3]))
+        return bb * w_bb + bbe * on_contact
+    return value
+
+
 # ---------- RE24 ----------
 def _re24_rows(pa, s):
     return np.ones(len(pa), bool), pa["re24"]
@@ -142,8 +191,14 @@ KEYS = {
                     {"contact": "logit", "eye": "logit", "xbbe": "quasi"},
                     {"contact", "eye"}, set(), _expected_rows, _expected_value,
                     "Expected outcomes (xwOBA)"),
+    "blend": Key("blend", ["contact", "eye", "barrel", "solid", "flare", "within"],
+                 {"contact": -1, "eye": 1, "barrel": 1, "solid": 1, "flare": 1, "within": 1},
+                 {"contact": "logit", "eye": "logit", "barrel": "logit", "solid": "logit",
+                  "flare": "logit", "within": "quasi"},
+                 {"contact", "eye"}, set(), _blend_rows, _blend_value,
+                 "Blend: contact class + xwOBA within class", offset=_blend_offset, raw_eta={"within"}),
     "re24": Key("re24", ["re24"], {"re24": 1}, {"re24": "gauss"},
                 {"re24"}, {"re24"}, _re24_rows, _re24_value, "RE24 run value"),
 }
 TAG = {"true": "v1_true_outcomes", "contact": "v2_contact_quality",
-       "expected": "v3_expected_outcomes", "re24": "v4_re24"}
+       "expected": "v3_expected_outcomes", "re24": "v4_re24", "blend": "v5_blend"}

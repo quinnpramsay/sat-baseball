@@ -144,6 +144,11 @@ def fit_side(pa, side, key, offsets=None):
         off = None
         if offsets is not None and s in offsets:
             off = d["fld_team"].map(offsets[s]).fillna(0).to_numpy()
+        if key.offset is not None:
+            m, _ = key.rows(pa, s)
+            k_off = key.offset(pa.loc[np.asarray(m, bool)], s)
+            if k_off is not None:
+                off = k_off if off is None else off + k_off
         print(f"[{side}] {s}: {len(d):,} rows, {len(plab):,} players, {len(ilab)} questions", flush=True)
         f = fit_2pl(d["y"].to_numpy(), person, item, len(plab), len(ilab), env=env,
                     offset=off, outer=10, family=key.family[s])
@@ -166,7 +171,7 @@ def section_preds(th, fits, items_idx, key):
         f = fits[s]["fit"]
         idx = items_idx[s]
         eta = f.a[idx][None, :] * th[s][:, None] - f.d[idx][None, :]
-        P[s] = eta if f.family == "gauss" else expit(eta)
+        P[s] = eta if (f.family == "gauss" or s in key.raw_eta) else expit(eta)
     return P
 
 
