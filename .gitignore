@@ -1,6 +1,10 @@
 .venv/
 data/
-results/
+results/*
+!results/page/
+results/page/*
+!results/page/report.html
+!results/page/answer_keys.html
 __pycache__/
 *.pyc
 .DS_Store
