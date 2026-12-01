@@ -61,6 +61,18 @@ def split_half(pa, tag):
     return pd.DataFrame(rows)
 
 
+def raw_split_half(pa):
+    """Same odd/even-game reliability for plain season wOBA (no model)."""
+    rows = []
+    for side, col in (("hitter", "batter"), ("pitcher", "pitcher")):
+        g = pa.assign(half=pa["game_pk"] % 2).groupby([col, "game_year", "half"])["woba_value"]
+        t = pd.DataFrame({"n": g.size(), "woba": g.mean()}).unstack("half")
+        t = t[(t[("n", 0)] >= MIN / 2) & (t[("n", 1)] >= MIN / 2)]
+        r = t[("woba", 0)].corr(t[("woba", 1)])
+        rows.append(dict(side=side, measure="raw wOBA", n=len(t), half_r=r, full_reliability=2 * r / (1 + r)))
+    return pd.DataFrame(rows)
+
+
 def year_to_year(ppl, raw, side):
     d = ppl.merge(raw, on=["player_id", "season"])
     nxt = d[["player_id", "season", "score", "woba", "fip_rate", "n"]].copy()
@@ -116,7 +128,7 @@ def main():
     res.to_csv(RES / f"validation_{args.tag}.csv", index=False)
     print(res.round(3).to_string(index=False))
     if not args.skip_split:
-        rel = split_half(pa, args.tag)
+        rel = pd.concat([split_half(pa, args.tag), raw_split_half(pa)], ignore_index=True)
         rel.to_csv(RES / f"reliability_{args.tag}.csv", index=False)
         print(rel.round(3).to_string(index=False))
 

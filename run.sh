@@ -12,3 +12,5 @@ $PY archetypes.py
 $PY batter_archetypes.py
 $PY score.py --tag $TAG
 $PY validate.py --tag $TAG
+$PY describe_archetypes.py > ../results/archetypes_readable.txt
+$PY export_page.py
