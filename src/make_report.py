@@ -6,18 +6,18 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
 OUT = RES / "page" / "answer_keys.html"
-KEYS = ["true", "contact", "expected", "re24", "blend", "ensemble"]
+KEYS = ["true", "contact", "expected", "re24", "graded", "ensemble"]
 NAME = {"true": "True outcomes (v1)", "contact": "Contact quality", "expected": "Expected outcomes",
-        "re24": "RE24 run value", "blend": "Blend", "ensemble": "Ensemble (average)",
+        "re24": "RE24 run value", "graded": "Graded Contact", "ensemble": "Ensemble (average)",
         "raw xwoba": "Raw season xwOBA"}
-SHORT = {"true": "True", "contact": "Contact", "expected": "Expected", "re24": "RE24", "blend": "Blend",
+SHORT = {"true": "True", "contact": "Contact", "expected": "Expected", "re24": "RE24", "graded": "Graded",
          "ensemble": "Average", "raw xwoba": "Raw xwOBA"}
 METRICS = [("reliability", "Reliability (odd vs even games)"), ("stability", "Same player, next season"),
            ("predict woba", "Predicts next-season wOBA"), ("predict xwoba", "Predicts next-season xwOBA"),
            ("predict re24", "Predicts next-season RE24/PA"), ("predict avg", "Prediction, average of 3"),
            ("park r", "Tracks home-park run level")]
 TAGS = {"true": "v1_true_outcomes", "contact": "v2_contact_quality", "expected": "v3_expected_outcomes",
-        "re24": "v4_re24", "blend": "v5_blend"}
+        "re24": "v4_re24", "graded": "v5_graded_contact"}
 
 comp = pd.read_csv(RES / "comparison.csv")
 diffs = pd.read_csv(RES / "comparison_diffs.csv")
@@ -85,7 +85,7 @@ def diff_table(side, vs, keys, metrics):
 def section_rel():
     rows = []
     order = [("true", ["power", "hitting", "gap"]), ("contact", ["barrel", "solid", "flare"]),
-             ("expected", ["xbbe"]), ("blend", ["within"]), ("re24", ["re24"])]
+             ("expected", ["xbbe"]), ("graded", ["within"]), ("re24", ["re24"])]
     lab = {"power": "HR", "hitting": "Hit on ball in play", "gap": "XBH on hit", "barrel": "Barrel",
            "solid": "Solid contact", "flare": "Flare / burner", "xbbe": "xwOBA on contact", "re24": "Run value",
            "within": "xwOBA beyond contact class"}
@@ -175,10 +175,10 @@ ul {{ padding-left: 20px; margin: 0; display: grid; gap: 8px; max-width: 70ch; }
 </header>
 
 <section class="verdict" aria-label="Verdict">
-  <div class="v"><div class="who">One key for both</div><div class="pick">The Blend</div>
-    <p>Contact class plus xwOBA within the class. Best of all six for hitters (reliability {v('hitter','blend','reliability')}, prediction {v('hitter','blend','predict avg')}) and close behind contact quality for pitchers (reliability {v('pitcher','blend','reliability')} vs {v('pitcher','contact','reliability')}).</p></div>
+  <div class="v"><div class="who">One key for both</div><div class="pick">Graded Contact</div>
+    <p>Contact class plus xwOBA within the class. Best of all six for hitters (reliability {v('hitter','graded','reliability')}, prediction {v('hitter','graded','predict avg')}) and close behind contact quality for pitchers (reliability {v('pitcher','graded','reliability')} vs {v('pitcher','contact','reliability')}).</p></div>
   <div class="v"><div class="who">Runner-up</div><div class="pick">Contact quality</div>
-    <p>Best for pitchers, but it costs hitters {fmt(diffs.query("side=='hitter' and key=='blend' and vs=='contact' and metric=='predict avg'")['diff'].iloc[0])} in prediction against the Blend, a significant gap.</p></div>
+    <p>Best for pitchers, but it costs hitters {fmt(diffs.query("side=='hitter' and key=='graded' and vs=='contact' and metric=='predict avg'")['diff'].iloc[0])} in prediction against Graded Contact, a significant gap.</p></div>
   <div class="v drop"><div class="who">Drop</div><div class="pick">RE24 and averaging</div>
     <p>RE24 is worst everywhere. Averaging the contact and expected scores is never best on either side.</p></div>
 </section>
@@ -190,7 +190,7 @@ ul {{ padding-left: 20px; margin: 0; display: grid; gap: 8px; max-width: 70ch; }
     <div><b>Contact quality</b><span>K and walks as v1. Batted balls graded by Statcast contact class: barrel, solid, flare/burner, or weak/topped/under.</span></div>
     <div><b>Expected outcomes</b><span>K and walks as v1. Each batted ball graded by its xwOBA from exit velocity and launch angle.</span></div>
     <div><b>RE24 run value</b><span>One section: the change in run expectancy across the 24 base-out states, plus runs scored.</span></div>
-    <div><b>Blend</b><span>Contact quality's barrel, solid and flare sections, plus one more: each ball's xwOBA compared with the average for its contact class. A 112 mph barrel beats a 98 mph barrel. Each test learns how much of that detail is skill.</span></div>
+    <div><b>Graded Contact</b><span>Contact quality's barrel, solid and flare sections, plus one more: each ball's xwOBA compared with the average for its contact class. A 112 mph barrel beats a 98 mph barrel. Each test learns how much of that detail is skill.</span></div>
     <div><b>Ensemble (average)</b><span>The contact-quality and expected-outcomes scores averaged 50/50, the same for everyone. No new model.</span></div>
   </div>
 </section>
@@ -211,23 +211,23 @@ ul {{ padding-left: 20px; margin: 0; display: grid; gap: 8px; max-width: 70ch; }
   <h2>Gain over v1, with 95% intervals</h2>
   <div class="legend"><span class="win">Green: significantly better</span><span class="loss">Red: significantly worse</span><span>Grey: interval includes zero</span></div>
   <div class="two">
-    <div><p class="eyebrow">Hitters</p>{diff_table('hitter', 'true', ['contact', 'expected', 're24', 'blend', 'ensemble'], DIFF_METRICS)}</div>
-    <div><p class="eyebrow">Pitchers</p>{diff_table('pitcher', 'true', ['contact', 'expected', 're24', 'blend', 'ensemble'], DIFF_METRICS)}</div>
+    <div><p class="eyebrow">Hitters</p>{diff_table('hitter', 'true', ['contact', 'expected', 're24', 'graded', 'ensemble'], DIFF_METRICS)}</div>
+    <div><p class="eyebrow">Pitchers</p>{diff_table('pitcher', 'true', ['contact', 'expected', 're24', 'graded', 'ensemble'], DIFF_METRICS)}</div>
   </div>
 </section>
 
 <section class="two">
   <div>
-    <h2>Head to head: the Blend vs its two parts</h2>
-    <p>Positive means the Blend is ahead.</p>
-    <p class="eyebrow">Hitters</p>{diff_table('hitter', 'contact', ['blend'], DIFF_METRICS).replace('<th scope="row">Blend</th>', '<th scope="row">vs contact</th>')}{diff_table('hitter', 'expected', ['blend'], DIFF_METRICS).replace('<th scope="row">Blend</th>', '<th scope="row">vs expected</th>')}
-    <p class="eyebrow" style="margin-top:14px">Pitchers</p>{diff_table('pitcher', 'contact', ['blend'], DIFF_METRICS).replace('<th scope="row">Blend</th>', '<th scope="row">vs contact</th>')}{diff_table('pitcher', 'expected', ['blend'], DIFF_METRICS).replace('<th scope="row">Blend</th>', '<th scope="row">vs expected</th>')}
+    <h2>Head to head: Graded Contact vs its two parts</h2>
+    <p>Positive means Graded Contact is ahead.</p>
+    <p class="eyebrow">Hitters</p>{diff_table('hitter', 'contact', ['graded'], DIFF_METRICS).replace('<th scope="row">Graded Contact</th>', '<th scope="row">vs contact</th>')}{diff_table('hitter', 'expected', ['graded'], DIFF_METRICS).replace('<th scope="row">Graded Contact</th>', '<th scope="row">vs expected</th>')}
+    <p class="eyebrow" style="margin-top:14px">Pitchers</p>{diff_table('pitcher', 'contact', ['graded'], DIFF_METRICS).replace('<th scope="row">Graded Contact</th>', '<th scope="row">vs contact</th>')}{diff_table('pitcher', 'expected', ['graded'], DIFF_METRICS).replace('<th scope="row">Graded Contact</th>', '<th scope="row">vs expected</th>')}
   </div>
   <div>
     <h2>Against raw season xwOBA</h2>
-    <p>Raw xwOBA is the strongest simple stat here, so it is the real bar. v1 lost to it for hitters (prediction {fmt(diffs.query("side=='hitter' and key=='true' and vs=='raw xwoba' and metric=='predict avg'")['diff'].iloc[0])}). The Blend clears it:</p>
-    <p class="eyebrow">Hitters</p>{diff_table('hitter', 'raw xwoba', ['blend'], DIFF_METRICS[1:3])}
-    <p class="eyebrow" style="margin-top:14px">Pitchers</p>{diff_table('pitcher', 'raw xwoba', ['blend'], DIFF_METRICS[1:3])}
+    <p>Raw xwOBA is the strongest simple stat here, so it is the real bar. v1 lost to it for hitters (prediction {fmt(diffs.query("side=='hitter' and key=='true' and vs=='raw xwoba' and metric=='predict avg'")['diff'].iloc[0])}). Graded Contact clears it:</p>
+    <p class="eyebrow">Hitters</p>{diff_table('hitter', 'raw xwoba', ['graded'], DIFF_METRICS[1:3])}
+    <p class="eyebrow" style="margin-top:14px">Pitchers</p>{diff_table('pitcher', 'raw xwoba', ['graded'], DIFF_METRICS[1:3])}
     <p class="muted">Raw xwOBA also follows the home park (r {v('hitter','raw xwoba','park r')} hitters, {v('pitcher','raw xwoba','park r')} pitchers); the model scores do not.</p>
   </div>
 </section>
@@ -239,7 +239,7 @@ ul {{ padding-left: 20px; margin: 0; display: grid; gap: 8px; max-width: 70ch; }
       <li><b>Results on balls in play are mostly luck and defense.</b> Under v1 the hit-on-ball-in-play section has reliability {fmt(pd.read_csv(RES/'reliability_v1_true_outcomes.csv').query("side=='pitcher' and measure=='hitting_score'")['full_reliability'].iloc[0])} for pitchers. Grading the contact itself removes that noise.</li>
       <li><b>Hitters own their exit velocity.</b> The fine-grained xwOBA grade keeps that skill, so expected outcomes predicts hitters best.</li>
       <li><b>Pitchers mostly control the type of contact, not its exact speed.</b> Exact EV against a pitcher is mostly noise, and the coarse contact classes average it out.</li>
-      <li><b>The Blend keeps both.</b> Its contact-class sections carry what pitchers control, and its within-class section carries the extra exit-velocity skill hitters own. For pitchers the within-class section is mostly noise (reliability {fmt(pd.read_csv(RES/'reliability_v5_blend.csv').query("side=='pitcher' and measure=='within_score'")['full_reliability'].iloc[0])}), which is the small price they pay against pure contact quality.</li>
+      <li><b>Graded Contact keeps both.</b> Its contact-class sections carry what pitchers control, and its within-class section carries the extra exit-velocity skill hitters own. For pitchers the within-class section is mostly noise (reliability {fmt(pd.read_csv(RES/'reliability_v5_graded_contact.csv').query("side=='pitcher' and measure=='within_score'")['full_reliability'].iloc[0])}), which is the small price they pay against pure contact quality.</li>
       <li><b>RE24 adds sequencing.</b> A single with the bases loaded is worth more than one with them empty, but who comes up in those spots is luck. That noise drowns the skill, worst of all for pitchers.</li>
       <li><b>Strikeouts and walks are graded the same way in every version except RE24</b> (reliability about 0.90 / 0.81 for K and 0.80 / 0.71 for walks), so every difference above comes from how batted balls are graded.</li>
     </ul>

@@ -304,7 +304,7 @@ def fit_all(pa, key):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--key", default="true", choices=list(KEYS))
+    ap.add_argument("--key", default="graded", choices=list(KEYS))
     ap.add_argument("--rebuild-pa", action="store_true")
     args = ap.parse_args()
     key, tag = KEYS[args.key], TAG[args.key]

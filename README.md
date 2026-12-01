@@ -12,7 +12,8 @@ comparable scores. This project applies the same idea to baseball:
 | Test-taker | Hitter (or pitcher) |
 | Question | A plate appearance against a pitcher **archetype** (or, for pitchers, a hitter archetype), not one specific opponent |
 | Different test forms | Different schedules, parks, teams and situations |
-| Section scores | Contact, eye, power, hitting, gap |
+| Answer key | **Graded Contact** (below) |
+| Section scores | Contact, eye, barrels, solid contact, flares, within-grade edge |
 | Score range | Score ± one standard error |
 
 ## How it works
@@ -22,9 +23,8 @@ comparable scores. This project applies the same idea to baseball:
    angle, pitch mix, and fastball / breaking ball / offspeed velocity, spin and
    movement. Hitter-seasons are clustered into 26 archetypes on chase and zone-swing
    rate, whiff rate, exit velocity, launch angle, ground-ball and pull rate.
-2. **Answer key (v1).** The true outcome of each plate appearance, split into five
-   sections: contact (K), eye (BB/HBP), power (HR), hitting (hit on ball in play) and
-   gap (XBH on non-HR hit).
+2. **Answer key: Graded Contact.** The same rules for hitters and pitchers, six
+   sections per plate appearance (see the next section).
 3. **Model.** A Rasch model per section, fit by penalized likelihood with an
    empirical-Bayes ability prior. Controls are estimated and then set to neutral:
    season, the 24 base-out states, times through the order, park, opposing team,
@@ -32,9 +32,36 @@ comparable scores. This project applies the same idea to baseball:
 4. **Total score.** Expected wOBA on one standard test form (the league-wide
    archetype mix) in a neutral environment, scaled so an average regular
    (300+ PA/BF) is 500 and the most extreme player-season lands 25 points inside the
-   scale. That works out to about 97 points per standard deviation.
+   scale. That works out to about 92 points per standard deviation for hitters and
+   96 for pitchers.
 
-## Results (v1, true outcomes)
+## Graded Contact
+
+Most stats grade a plate appearance by its result. Once the ball is in play, the
+result depends heavily on fielders, the park and luck. Graded Contact grades the
+contact itself, in two layers:
+
+1. Strikeout? 2. Walk or HBP? (graded as they happened)
+3. Barrel? 4. Solid? 5. Flare or burner? Otherwise weak. (**layer 1: the contact
+   grade**, from Statcast's exit velocity / launch angle classes)
+6. Better than its grade? (**layer 2**: the ball's xwOBA against the average ball in
+   the same grade; a 112 mph barrel at 26° averages 1.99 xwOBA, a 98 mph barrel at
+   32° averages 0.78)
+
+The model learns, separately for hitters and pitchers, how much each layer is skill.
+For hitters both layers count; for pitchers the grade carries almost all of it. Each
+grade is worth its league-average xwOBA shifted by the player's within-grade edge.
+
+| Graded Contact | Hitters | Pitchers |
+|---|---|---|
+| Odd vs even games, full-season reliability | 0.766 | 0.703 |
+| Same player, next season (r) | 0.700 | 0.562 |
+| Predicts next season (avg r with wOBA, xwOBA, RE24/PA) | 0.605 | 0.459 |
+| Tracks home-park run level (r, want ≈ 0) | −0.020 | 0.046 |
+
+## How Graded Contact was chosen
+
+### First build: true outcomes (v1)
 
 Players with 300+ PA / batters faced in both seasons compared.
 
@@ -50,13 +77,13 @@ power 0.79 / 0.33, hitting 0.39 / 0.15, gap 0.36 / 0.17. The ball-in-play sectio
 are mostly noise under true outcomes, which is the motivation for the next
 experiment.
 
-## Answer-key experiment
+### Six ways to grade the same test
 
 The same test graded six ways, always with one definition of success for hitters
 and pitchers (`src/answer_keys.py`, `src/make_ensemble.py`), compared on the same
 players by `src/compare.py` with 95% bootstrap intervals:
 
-| | True (v1) | Contact quality | Expected (xwOBA) | RE24 | **Blend** | Average of contact + expected |
+| | True (v1) | Contact quality | Expected (xwOBA) | RE24 | **Graded Contact** | Average of contact + expected |
 |---|---|---|---|---|---|---|
 | Hitters: reliability | 0.598 | 0.759 | 0.747 | 0.545 | **0.766** | 0.759 |
 | Hitters: next-season stability | 0.556 | 0.688 | 0.681 | 0.530 | **0.700** | 0.690 |
@@ -65,8 +92,7 @@ players by `src/compare.py` with 95% bootstrap intervals:
 | Pitchers: next-season stability | 0.492 | **0.587** | 0.529 | 0.306 | 0.562 | 0.565 |
 | Pitchers: prediction (avg) | 0.420 | **0.472** | 0.453 | 0.314 | 0.459 | 0.466 |
 
-**The Blend** grades batted balls by contact class (barrel / solid / flare tree) plus
-each ball's xwOBA beyond its class average. It is best of all six for hitters
+**Graded Contact** is best of all six for hitters
 (prediction +0.028 over contact quality, CI 0.016 to 0.040) and close behind contact
 quality for pitchers (reliability −0.014, CI −0.028 to −0.002; prediction −0.013, CI
 −0.027 to 0.002). It beats raw season xwOBA for hitters (prediction +0.026, CI 0.013 to
@@ -75,7 +101,6 @@ version is park-neutral (|r| ≤ 0.06), against 0.17 to 0.33 for raw wOBA.
 
 ## Next
 
-- Adopt the Blend as the official answer key and rebuild the score report on it.
 - Defense and baserunning sections, weighted by their importance relative to hitting.
 - 2PL slopes and the number of archetypes chosen by held-out fit.
 
@@ -84,7 +109,7 @@ version is park-neutral (|r| ≤ 0.06), against 0.17 to 0.33 for raw wOBA.
 ```
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python src/download.py 2021 2026   # Statcast pitch data, ~1 hour
-./run.sh                                     # archetypes, scoring, validation
+./run.sh                                     # archetypes, Graded Contact scoring, validation
 ```
 
 Data and results are kept locally and are not part of this repository.

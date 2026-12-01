@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")/src"
 PY=../.venv/bin/python
-KEY=${1:-true}  # true | contact | expected | re24
+KEY=${1:-graded}  # graded (official) | true | contact | expected | re24
 $PY players.py 2021 2026
 $PY umpires.py 2021 2026
 $PY prepare.py

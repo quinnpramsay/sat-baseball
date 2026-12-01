@@ -7,10 +7,13 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
 OUT = RES / "page"
-SECTIONS = ["contact", "eye", "power", "hitting", "gap"]
+from answer_keys import KEYS, TAG
+
+OFFICIAL = "graded"  # Graded Contact
+SECTIONS = KEYS[OFFICIAL].sections
 
 
-def main(tag="v1_true_outcomes"):
+def main(tag=TAG[OFFICIAL]):
     OUT.mkdir(exist_ok=True)
     rows = []
     for side in ("hitter", "pitcher"):
@@ -72,7 +75,19 @@ def validation(tag="v1_true_outcomes"):
     print(len(rows), "validation rows")
 
 
+def scale(tag=TAG[OFFICIAL]):
+    """Scale facts quoted on the page (points per SD, points per .010 of wOBA)."""
+    out = {}
+    for side in ("hitter", "pitcher"):
+        info = json.loads((RES / f"{side}_scale_{tag}.json").read_text())
+        out[side[0]] = {"pts_sd": round(info["points_per_sd"]),
+                        "pts_010": round(info["points_per_001_value"] * 10)}
+    with open(OUT / "scale.json", "w") as f:
+        json.dump(out, f)
+    print("scale", out)
+
+
 if __name__ == "__main__":
     main()
     archetype_text()
-    validation()
+    scale()

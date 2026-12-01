@@ -130,9 +130,9 @@ def main():
             for base in ("true", "expected", "contact", "raw xwoba"):
                 if who not in KEYS or who == base:
                     continue
-                if base == "expected" and who not in ("contact", "blend", "ensemble"):
+                if base == "expected" and who not in ("contact", "graded", "ensemble"):
                     continue
-                if base == "contact" and who not in ("blend", "ensemble"):
+                if base == "contact" and who not in ("graded", "ensemble"):
                     continue
                 if (base, metric) not in pt:  # raw stats have no split-half refit
                     continue

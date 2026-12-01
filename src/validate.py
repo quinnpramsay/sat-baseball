@@ -116,7 +116,7 @@ def fairness(ppl, raw, pa, side):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--key", default="true", choices=list(KEYS))
+    ap.add_argument("--key", default="graded", choices=list(KEYS))
     ap.add_argument("--skip-split", action="store_true")
     args = ap.parse_args()
     key = KEYS[args.key]
