@@ -1,7 +1,7 @@
 """Phases 2-5: answer key, IRT calibration, standard test form, 0-1000 scale.
 
-Answer key v1 = TRUE OUTCOMES of each plate appearance, split into five
-sections (a sequential tree, so every PA answers 1-5 of them):
+The answer key (how each PA is graded) is chosen with --key; see answer_keys.py.
+v1 ("true") = TRUE OUTCOMES split into five sections (a sequential tree):
 
   contact   strikeout?                         all PAs
   eye       walk / HBP?                        PAs without a strikeout
@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit
 
+from answer_keys import KEYS, TAG
 from irt import fit_2pl
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,9 +44,8 @@ OUTCOME = {
     "triple_play": "OUT",
 }  # excluded: intent_walk, sac_bunt(s), catcher_interf, truncated_pa
 
-SECTIONS = ["contact", "eye", "power", "hitting", "gap"]
-# Hitter scale: +1 if a higher theta (more of the event) is good for the hitter
-HITTER_SIGN = {"contact": -1, "eye": 1, "power": 1, "hitting": 1, "gap": 1}
+ROW_COLS = ["batter", "pitcher", "game_year", "h_item", "p_item", "season", "base_out", "tto",
+            "park", "fld_team", "bat_team", "catcher", "ump"]
 
 REGULAR = 300        # PA / BF that defines an "average regular" (scale anchor)
 COMPLETE = 100       # below this the test is flagged incomplete
@@ -57,31 +57,30 @@ TAU = {"season": 1.0, "base_out": 1.0, "tto": 1.0, "park": 0.15, "opp": 0.15,
        "catcher": 0.15, "ump": 0.10}
 
 
-def section_rows(pa: pd.DataFrame, s: str) -> pd.DataFrame:
-    o = pa["outcome"]
-    if s == "contact":
-        m, y = slice(None), o.eq("K")
-    elif s == "eye":
-        m = o.ne("K"); y = o.eq("BB")
-    elif s == "power":
-        m = ~o.isin(["K", "BB"]); y = o.eq("HR")
-    elif s == "hitting":
-        m = o.isin(["1B", "2B", "3B", "OUT"]); y = o.isin(["1B", "2B", "3B"])
-    else:
-        m = o.isin(["1B", "2B", "3B"]); y = o.isin(["2B", "3B"])
-    d = pa[m].copy()
-    d["y"] = y[m].astype(float)
+def section_rows(pa: pd.DataFrame, s: str, key) -> pd.DataFrame:
+    m, y = key.rows(pa, s)
+    m = np.asarray(m, bool)
+    d = pa.loc[m, ROW_COLS].copy()
+    d["y"] = np.asarray(y, float)[m]
     return d
 
 
 def build_pa() -> pd.DataFrame:
     cols = ["game_pk", "game_year", "batter", "pitcher", "stand", "p_throws", "home_team",
             "away_team", "inning_topbot", "events", "on_1b", "on_2b", "on_3b",
-            "outs_when_up", "fielder_2", "n_thruorder_pitcher", "woba_value"]
+            "outs_when_up", "fielder_2", "n_thruorder_pitcher", "woba_value", "at_bat_number",
+            "launch_speed_angle", "estimated_woba_using_speedangle", "delta_run_exp"]
     p = pd.read_parquet(PROC / "pitches.parquet", columns=cols)
-    pa = p[p["events"].notna()].copy()
+    # RE24 of the PA = run-expectancy change over all its pitches (+ runs scored)
+    re24 = p.groupby(["game_pk", "at_bat_number"])["delta_run_exp"].sum().rename("re24")
+    pa = p[p["events"].notna()].drop(columns="delta_run_exp").join(re24, on=["game_pk", "at_bat_number"])
     pa["outcome"] = pa["events"].map(OUTCOME)
     pa = pa[pa["outcome"].notna()]
+    pa["lsa"] = pa["launch_speed_angle"].astype(float)
+    bbe = pa["outcome"].isin(["HR", "1B", "2B", "3B", "OUT"])
+    xw = pa["estimated_woba_using_speedangle"].astype(float)
+    # xwOBA: batted balls use the EV/LA estimate (actual value if untracked); K/BB actual
+    pa["xwoba"] = np.where(bbe & xw.notna(), xw, pa["woba_value"].astype(float))
 
     pa_arch = pd.read_parquet(PROC / "pitcher_archetypes.parquet")[["pitcher", "game_year", "archetype"]]
     b_arch = pd.read_parquet(PROC / "batter_archetypes.parquet")[["batter", "game_year", "archetype", "bats"]]
@@ -123,18 +122,18 @@ def codes(s: pd.Series):
     return c, u
 
 
-def fit_side(pa, side, offsets=None):
+def fit_side(pa, side, key, offsets=None):
     """side='hitter' or 'pitcher'. Returns {section: (fit, person_labels, item_labels, env_labels)}."""
     person_col = "batter" if side == "hitter" else "pitcher"
     item_col = "h_item" if side == "hitter" else "p_item"
     opp_col = "fld_team" if side == "hitter" else "bat_team"
     out = {}
-    for s in SECTIONS:
-        d = section_rows(pa, s)
+    for s in key.sections:
+        d = section_rows(pa, s, key)
         person, plab = codes(d[person_col].astype(str) + "_" + d["game_year"].astype(str))
         item, ilab = codes(d[item_col])
         blocks = ["season", "base_out", "tto", "park", "opp"]
-        if s in ("contact", "eye"):
+        if s in key.ump_sections:
             blocks += ["catcher", "ump"]
         env, elab = {}, {}
         for b in blocks:
@@ -147,7 +146,7 @@ def fit_side(pa, side, offsets=None):
             off = d["fld_team"].map(offsets[s]).fillna(0).to_numpy()
         print(f"[{side}] {s}: {len(d):,} rows, {len(plab):,} players, {len(ilab)} questions", flush=True)
         f = fit_2pl(d["y"].to_numpy(), person, item, len(plab), len(ilab), env=env,
-                    offset=off, outer=10)
+                    offset=off, outer=10, family=key.family[s])
         n = np.bincount(person, minlength=len(plab))
         out[s] = dict(fit=f, persons=plab, items=ilab, env=elab, n=n)
     return out
@@ -160,30 +159,21 @@ def standard_form(pa, side):
     return w
 
 
-def event_probs(th, fits, items_idx):
-    """th: {section: theta array (n,)}; items_idx: {section: item index array (m,)} -> (n,m) probs"""
+def section_preds(th, fits, items_idx, key):
+    """th: {section: theta (n,)}; items_idx: {section: item index (m,)} -> {section: (n,m) mean answer}"""
     P = {}
-    for s in SECTIONS:
+    for s in key.sections:
         f = fits[s]["fit"]
         idx = items_idx[s]
-        P[s] = expit(f.a[idx][None, :] * th[s][:, None] - f.d[idx][None, :])
-    k = P["contact"]
-    bb = (1 - k) * P["eye"]
-    bat = (1 - k) * (1 - P["eye"])
-    hr = bat * P["power"]
-    bip = bat * (1 - P["power"])
-    hit = bip * P["hitting"]
-    xbh = hit * P["gap"]
-    single = hit - xbh
-    return dict(K=k, BB=bb, HR=hr, XBH=xbh, **{"1B": single}, OUT=bip - hit)
+        eta = f.a[idx][None, :] * th[s][:, None] - f.d[idx][None, :]
+        P[s] = eta if f.family == "gauss" else expit(eta)
+    return P
 
 
-def composite(pa, side, fits, people):
-    """Expected wOBA on the standard form, with SEM by simulation."""
-    w_ev = pa.groupby("outcome")["woba_value"].mean()
-    n23 = pa["outcome"].value_counts()
-    w_xbh = (w_ev["2B"] * n23["2B"] + w_ev["3B"] * n23["3B"]) / (n23["2B"] + n23["3B"])
-    weights = {"K": 0, "OUT": 0, "BB": w_ev["BB"], "1B": w_ev["1B"], "XBH": w_xbh, "HR": w_ev["HR"]}
+def composite(pa, side, fits, people, key):
+    """Expected value (wOBA, or runs/PA for re24) on the standard form; SEM by simulation."""
+    value = key.make_value(pa)
+    SECTIONS = key.sections
     form = standard_form(pa, side)
     arch, fw = form.index.to_numpy(), form.to_numpy()
 
@@ -228,23 +218,21 @@ def composite(pa, side, fits, people):
         idx = {s: item_index(s, [h])[0] for s in SECTIONS}
         th = {s: people[f"th_{s}"].to_numpy()[rows] for s in SECTIONS}
         se = {s: people[f"se_{s}"].to_numpy()[rows] for s in SECTIONS}
-        ev = event_probs(th, fits, idx)
-        val[rows] = sum(weights[e] * ev[e] for e in weights) @ fw
+        val[rows] = value(section_preds(th, fits, idx, key)) @ fw
         draws = np.zeros((N_DRAWS, len(rows)))
         for t in range(N_DRAWS):
             thd = {s: th[s] + rng.standard_normal(len(rows)) * se[s] for s in SECTIONS}
-            evd = event_probs(thd, fits, idx)
-            draws[t] = sum(weights[e] * evd[e] for e in weights) @ fw
+            draws[t] = value(section_preds(thd, fits, idx, key)) @ fw
         sem[rows] = draws.std(0)
     return val, sem
 
 
-def people_table(pa, side, fits):
+def people_table(pa, side, fits, key):
     person_col = "batter" if side == "hitter" else "pitcher"
-    key = pa[person_col].astype(str) + "_" + pa["game_year"].astype(str)
-    base = pa.groupby(key).agg(player_id=(person_col, "first"), season=("game_year", "first"),
+    pkey = pa[person_col].astype(str) + "_" + pa["game_year"].astype(str)
+    base = pa.groupby(pkey).agg(player_id=(person_col, "first"), season=("game_year", "first"),
                                pa=("outcome", "size"))
-    for s in SECTIONS:
+    for s in key.sections:
         f = fits[s]
         t = pd.DataFrame({f"th_{s}": f["fit"].theta, f"se_{s}": f["fit"].se}, index=f["persons"])
         base = base.join(t)
@@ -269,21 +257,21 @@ def to_scale(x, ref_mask, sign=1):
     return z
 
 
-def score_side(pa, side, fits, pts=None):
+def score_side(pa, side, fits, key, pts=None):
     """pts = scale points per regular-SD. None: fit it so the most extreme
     player-season on ANY measure lands EDGE points inside 0/1000 (no clipping)."""
-    ppl = people_table(pa, side, fits)
-    val, sem = composite(pa, side, fits, ppl)
-    ppl["xwoba_std_form"] = val
+    ppl = people_table(pa, side, fits, key)
+    val, sem = composite(pa, side, fits, ppl, key)
+    ppl["value_std_form"] = val
     reg = (ppl["pa"] >= REGULAR).to_numpy()
     good = 1 if side == "hitter" else -1
     mu, sd = val[reg].mean(), val[reg].std()
     z = {"score": good * (val - mu) / sd}
     zse = {"score": sem / sd}
-    for s in SECTIONS:
+    for s in key.sections:
         th = ppl[f"th_{s}"].to_numpy()
         m, sdv = th[reg].mean(), th[reg].std()
-        z[f"{s}_score"] = HITTER_SIGN[s] * good * (th - m) / sdv
+        z[f"{s}_score"] = key.sign[s] * good * (th - m) / sdv
         zse[f"{s}_score"] = ppl[f"se_{s}"].to_numpy() / sdv
     if pts is None:
         pts = SCALE_SD or (SCALE_MID - EDGE) / max(np.abs(v).max() for v in z.values())
@@ -295,46 +283,49 @@ def score_side(pa, side, fits, pts=None):
     comp = ppl[ppl["complete_test"]]
     ppl["percentile"] = [round(100 * (comp.loc[comp["season"] == yr, "score"] < sc).mean())
                          for yr, sc in zip(ppl["season"], ppl["score"])]
-    scale_info = dict(points_per_sd=round(pts, 2), mean_regular_xwoba=round(mu, 4),
-                      sd_regular_xwoba=round(sd, 4), points_per_001_woba=round(pts * 0.001 / sd, 2))
+    scale_info = dict(points_per_sd=round(pts, 2), mean_regular_value=round(mu, 4),
+                      sd_regular_value=round(sd, 4), points_per_001_value=round(pts * 0.001 / sd, 2))
     return ppl.sort_values(["season", "score"], ascending=[True, False]), scale_info
+
+
+def fit_all(pa, key):
+    hit = fit_side(pa, "hitter", key)
+    # own-team defense for pitchers = opponent-team effect from the hitters' model
+    offsets = {s: pd.Series(hit[s]["fit"].env["opp"], index=hit[s]["env"]["opp"])
+               for s in key.defense_sections}
+    pit = fit_side(pa, "pitcher", key, offsets=offsets)
+    return hit, pit
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tag", default="v1_true_outcomes")
+    ap.add_argument("--key", default="true", choices=list(KEYS))
+    ap.add_argument("--rebuild-pa", action="store_true")
     args = ap.parse_args()
+    key, tag = KEYS[args.key], TAG[args.key]
     RES.mkdir(exist_ok=True)
-    pa = build_pa()
-    pa.to_parquet(PROC / "pa.parquet", index=False)
+    if args.rebuild_pa or not (PROC / "pa.parquet").exists():
+        pa = build_pa()
+        pa.to_parquet(PROC / "pa.parquet", index=False)
+    pa = pd.read_parquet(PROC / "pa.parquet")
 
-    hit = fit_side(pa, "hitter")
-    # own-team defense for pitchers = opponent-team effect from the hitters' model
-    offsets = {s: pd.Series(hit[s]["fit"].env["opp"], index=hit[s]["env"]["opp"])
-               for s in ("hitting", "gap")}
-    pit = fit_side(pa, "pitcher", offsets=offsets)
-
+    hit, pit = fit_all(pa, key)
     out = {}
     for side, fits in (("hitter", hit), ("pitcher", pit)):
-        ppl, info = score_side(pa, side, fits)
-        ppl.to_csv(RES / f"{side}s_{args.tag}.csv", index=False)
+        ppl, info = score_side(pa, side, fits, key)
+        ppl.to_csv(RES / f"{side}s_{tag}.csv", index=False)
         print(side, info)
-        pd.Series(info).to_json(RES / f"{side}_scale_{args.tag}.json")
+        pd.Series(info).to_json(RES / f"{side}_scale_{tag}.json")
         out[side] = fits
-        # question bank: difficulty & discrimination per archetype
-        qb = []
-        for s in SECTIONS:
+        qb, env = [], []
+        for s in key.sections:
             f = fits[s]
-            qb.append(pd.DataFrame({"section": s, "question": f["items"], "a": f["fit"].a,
-                                    "d": f["fit"].d}))
-        pd.concat(qb).to_csv(RES / f"{side}_questions_{args.tag}.csv", index=False)
-        env = []
-        for s in SECTIONS:
-            for b, lab in fits[s]["env"].items():
-                env.append(pd.DataFrame({"section": s, "block": b, "level": lab,
-                                         "effect": fits[s]["fit"].env[b]}))
-        pd.concat(env).to_csv(RES / f"{side}_environment_{args.tag}.csv", index=False)
-    pd.to_pickle(out, PROC / f"fits_{args.tag}.pkl")
+            qb.append(pd.DataFrame({"section": s, "question": f["items"], "a": f["fit"].a, "d": f["fit"].d}))
+            for b, lab in f["env"].items():
+                env.append(pd.DataFrame({"section": s, "block": b, "level": lab, "effect": f["fit"].env[b]}))
+        pd.concat(qb).to_csv(RES / f"{side}_questions_{tag}.csv", index=False)
+        pd.concat(env).to_csv(RES / f"{side}_environment_{tag}.csv", index=False)
+    pd.to_pickle(out, PROC / f"fits_{tag}.pkl")
 
 
 if __name__ == "__main__":

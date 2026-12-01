@@ -30,7 +30,7 @@ COLS = [
     "plate_x", "plate_z", "sz_top", "sz_bot", "zone", "balls", "strikes",
     "outs_when_up", "on_1b", "on_2b", "on_3b", "type", "description", "events",
     "launch_speed", "launch_angle", "hc_x", "hc_y", "bb_type",
-    "estimated_woba_using_speedangle", "woba_value", "woba_denom",
+    "estimated_woba_using_speedangle", "woba_value", "woba_denom", "launch_speed_angle",
     "delta_run_exp", "bat_speed", "swing_length", "fielder_2", "n_thruorder_pitcher",
     "away_team",
 ]

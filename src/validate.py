@@ -8,7 +8,7 @@
 4. Fairness     correlation with the home park's run environment. A fair test
                 should not care where you play (raw stats do).
 
-Usage: python src/validate.py --tag v1_true_outcomes
+Usage: python src/validate.py --key true|contact|expected|re24
 """
 import argparse
 from pathlib import Path
@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 import score as S
+from answer_keys import KEYS, TAG
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
@@ -39,25 +40,26 @@ def raw_stats(pa: pd.DataFrame, side: str) -> pd.DataFrame:
     return t
 
 
-def split_half(pa, tag):
+def split_half(pa, tag, key):
+    """Refit on odd and on even games; save every player's two half scores."""
     out = {}
     for half in (0, 1):
         sub = pa[(pa["game_pk"] % 2) == half].reset_index(drop=True)
-        hit = S.fit_side(sub, "hitter")
-        offsets = {s: pd.Series(hit[s]["fit"].env["opp"], index=hit[s]["env"]["opp"])
-                   for s in ("hitting", "gap")}
-        pit = S.fit_side(sub, "pitcher", offsets=offsets)
+        hit, pit = S.fit_all(sub, key)
         for side, fits in (("hitter", hit), ("pitcher", pit)):
-            ppl, _ = S.score_side(sub, side, fits)
+            ppl, _ = S.score_side(sub, side, fits, key)
             out[(side, half)] = ppl.set_index(["player_id", "season"])
-    rows = []
+    rows, halves = [], []
+    cols = ["pa", "score"] + [f"{s}_score" for s in key.sections]
     for side in ("hitter", "pitcher"):
-        a, b = out[(side, 0)], out[(side, 1)]
+        a, b = out[(side, 0)][cols], out[(side, 1)][cols]
         j = a.join(b, lsuffix="_a", rsuffix="_b", how="inner")
+        halves.append(j.assign(side=side).reset_index())
         j = j[(j["pa_a"] >= MIN / 2) & (j["pa_b"] >= MIN / 2)]
-        for c in ["score"] + [f"{s}_score" for s in S.SECTIONS]:
+        for c in ["score"] + [f"{s}_score" for s in key.sections]:
             r = j[f"{c}_a"].corr(j[f"{c}_b"])
             rows.append(dict(side=side, measure=c, n=len(j), half_r=r, full_reliability=2 * r / (1 + r)))
+    pd.concat(halves).to_csv(RES / f"halves_{tag}.csv", index=False)
     return pd.DataFrame(rows)
 
 
@@ -114,9 +116,11 @@ def fairness(ppl, raw, pa, side):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tag", default="v1_true_outcomes")
+    ap.add_argument("--key", default="true", choices=list(KEYS))
     ap.add_argument("--skip-split", action="store_true")
     args = ap.parse_args()
+    key = KEYS[args.key]
+    args.tag = TAG[args.key]
     pa = pd.read_parquet(S.PROC / "pa.parquet")
     rows = []
     for side in ("hitter", "pitcher"):
@@ -128,7 +132,7 @@ def main():
     res.to_csv(RES / f"validation_{args.tag}.csv", index=False)
     print(res.round(3).to_string(index=False))
     if not args.skip_split:
-        rel = pd.concat([split_half(pa, args.tag), raw_split_half(pa)], ignore_index=True)
+        rel = pd.concat([split_half(pa, args.tag, key), raw_split_half(pa)], ignore_index=True)
         rel.to_csv(RES / f"reliability_{args.tag}.csv", index=False)
         print(rel.round(3).to_string(index=False))
 

@@ -1,0 +1,261 @@
+"""Build the answer-key experiment report (results/page/answer_keys.html) from the result CSVs."""
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+RES = ROOT / "results"
+OUT = RES / "page" / "answer_keys.html"
+KEYS = ["true", "contact", "expected", "re24"]
+NAME = {"true": "True outcomes (v1)", "contact": "Contact quality", "expected": "Expected outcomes",
+        "re24": "RE24 run value", "raw xwoba": "Raw season xwOBA"}
+SHORT = {"true": "True", "contact": "Contact", "expected": "Expected", "re24": "RE24", "raw xwoba": "Raw xwOBA"}
+METRICS = [("reliability", "Reliability (odd vs even games)"), ("stability", "Same player, next season"),
+           ("predict woba", "Predicts next-season wOBA"), ("predict xwoba", "Predicts next-season xwOBA"),
+           ("predict re24", "Predicts next-season RE24/PA"), ("predict avg", "Prediction, average of 3"),
+           ("park r", "Tracks home-park run level")]
+TAGS = {"true": "v1_true_outcomes", "contact": "v2_contact_quality", "expected": "v3_expected_outcomes",
+        "re24": "v4_re24"}
+
+comp = pd.read_csv(RES / "comparison.csv")
+diffs = pd.read_csv(RES / "comparison_diffs.csv")
+
+
+def val(side, who, metric):
+    r = comp[(comp["side"] == side) & (comp["measure"] == who) & (comp["metric"] == metric)]
+    return None if r.empty else r.iloc[0]
+
+
+def fmt(x):
+    return f"{x:.3f}".replace("-", "−")
+
+
+def main_table(side):
+    cols = KEYS + ["raw xwoba"]
+    head = "".join(f'<th class="num">{SHORT[c]}</th>' for c in cols)
+    body = []
+    for m, label in METRICS:
+        vals = {c: val(side, c, m) for c in cols}
+        keyvals = {c: vals[c]["value"] for c in KEYS}
+        best = (min(keyvals, key=lambda c: abs(keyvals[c])) if m == "park r"
+                else max(keyvals, key=keyvals.get))
+        cells = []
+        for c in cols:
+            v = vals[c]
+            if v is None:
+                cells.append('<td class="num dim">—</td>')
+                continue
+            cls = "num best" if c == best else ("num base" if c == "raw xwoba" else "num")
+            ci = f'<span class="ci">{fmt(v["lo"])}–{fmt(v["hi"])}</span>' if m == "reliability" else ""
+            cells.append(f'<td class="{cls}">{fmt(v["value"])}{ci}</td>')
+        body.append(f"<tr><th scope=\"row\">{label}</th>{''.join(cells)}</tr>")
+    n_yy = int(val(side, "true", "stability")["n"])
+    n_rel = int(val(side, "true", "reliability")["n"])
+    n_pk = int(val(side, "true", "park r")["n"])
+    unit = "PA" if side == "hitter" else "batters faced"
+    note = (f"{n_rel:,} player-seasons with 150+ {unit} in each half for reliability; {n_yy:,} pairs of "
+            f"consecutive seasons with 300+ {unit} for stability and prediction; {n_pk:,} player-seasons for park.")
+    return (f'<div class="tablebox"><table><thead><tr><th>Test</th>{head}</tr></thead>'
+            f'<tbody>{"".join(body)}</tbody></table></div><p class="muted">{note}</p>')
+
+
+def diff_table(side, vs, keys, metrics):
+    rows = []
+    for k in keys:
+        cells = []
+        for m, _ in metrics:
+            r = diffs[(diffs["side"] == side) & (diffs["key"] == k) & (diffs["vs"] == vs) & (diffs["metric"] == m)]
+            if r.empty:
+                cells.append('<td class="num dim">—</td>')
+                continue
+            r = r.iloc[0]
+            better = r["diff"] < 0 if m == "park r" else r["diff"] > 0
+            sig = (r["lo"] > 0 or r["hi"] < 0)
+            tag = ("win" if better else "loss") if sig else "tie"
+            cells.append(f'<td class="num {tag}">{"+" if r["diff"] >= 0 else ""}{fmt(r["diff"])}'
+                         f'<span class="ci">{fmt(r["lo"])} to {fmt(r["hi"])}</span></td>')
+        rows.append(f'<tr><th scope="row">{NAME[k]}</th>{"".join(cells)}</tr>')
+    head = "".join(f'<th class="num">{lab}</th>' for _, lab in metrics)
+    return (f'<div class="tablebox"><table><thead><tr><th>Key</th>{head}</tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table></div>')
+
+
+def section_rel():
+    rows = []
+    order = [("true", ["power", "hitting", "gap"]), ("contact", ["barrel", "solid", "flare"]),
+             ("expected", ["xbbe"]), ("re24", ["re24"])]
+    lab = {"power": "HR", "hitting": "Hit on ball in play", "gap": "XBH on hit", "barrel": "Barrel",
+           "solid": "Solid contact", "flare": "Flare / burner", "xbbe": "xwOBA on contact", "re24": "Run value"}
+    for k, secs in order:
+        r = pd.read_csv(RES / f"reliability_{TAGS[k]}.csv")
+        for s in secs:
+            h = r[(r["side"] == "hitter") & (r["measure"] == f"{s}_score")]["full_reliability"].iloc[0]
+            p = r[(r["side"] == "pitcher") & (r["measure"] == f"{s}_score")]["full_reliability"].iloc[0]
+            rows.append(f'<tr><td>{NAME[k]}</td><td>{lab[s]}</td><td class="num">{fmt(h)}</td>'
+                        f'<td class="num">{fmt(p)}</td></tr>')
+    return ('<div class="tablebox"><table><thead><tr><th>Key</th><th>Batted-ball section</th>'
+            '<th class="num">Hitters</th><th class="num">Pitchers</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table></div>')
+
+
+def v(side, who, m):
+    return fmt(val(side, who, m)["value"])
+
+
+DIFF_METRICS = [("reliability", "Reliability"), ("stability", "Next season"), ("predict avg", "Prediction avg"),
+                ("park r", "Park |r|")]
+
+html = f"""<title>Which Answer Key Grades Best</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: single reading column of findings, verdict first, then evidence tables. Same answer-sheet identity as the score report. */
+:root {{
+  --paper: #f5f8f3; --sheet: #ffffff; --ink: #16241d; --muted: #5a6a61; --rule: #d3ded6;
+  --accent: #1d6a4c; --accent-soft: rgba(29,106,76,.12); --loss: #a3432b; --loss-soft: rgba(163,67,43,.10);
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}}
+@media (prefers-color-scheme: dark) {{ :root:not([data-theme="light"]) {{
+  --paper: #0e1512; --sheet: #141e19; --ink: #e2ebe5; --muted: #93a49a; --rule: #26352d;
+  --accent: #5cc195; --accent-soft: rgba(92,193,149,.16); --loss: #ee8a6f; --loss-soft: rgba(238,138,111,.12); color-scheme: dark; }} }}
+:root[data-theme="dark"] {{
+  --paper: #0e1512; --sheet: #141e19; --ink: #e2ebe5; --muted: #93a49a; --rule: #26352d;
+  --accent: #5cc195; --accent-soft: rgba(92,193,149,.16); --loss: #ee8a6f; --loss-soft: rgba(238,138,111,.12); color-scheme: dark; }}
+* {{ box-sizing: border-box; }}
+body {{ background: var(--paper); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.55; }}
+.wrap {{ max-width: 980px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 32px 56px; display: grid; gap: 36px; }}
+.eyebrow {{ font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }}
+h1 {{ font-family: var(--font-display); font-weight: 800; font-size: clamp(30px, 5vw, 44px); line-height: 1.05; margin: 6px 0 10px; text-wrap: balance; }}
+h2 {{ font-family: var(--font-display); font-weight: 700; font-size: 22px; margin: 0 0 10px; text-wrap: balance; }}
+p {{ max-width: 68ch; margin: 0 0 10px; }}
+.lede {{ color: var(--muted); }}
+.verdict {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }}
+.v {{ background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 16px; min-width: 0; }}
+.v .who {{ font-family: var(--font-mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }}
+.v .pick {{ font-family: var(--font-display); font-weight: 800; font-size: 22px; margin: 4px 0 6px; color: var(--accent); }}
+.v.drop .pick {{ color: var(--loss); }}
+.v p {{ font-size: 14px; margin: 0; }}
+.keys {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }}
+.keys div {{ min-width: 0; }}
+.keys b {{ display: block; font-family: var(--font-display); font-size: 16px; margin-bottom: 2px; }}
+.keys span {{ font-size: 14px; color: var(--muted); }}
+.tablebox {{ overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); }}
+table {{ border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 14px; }}
+th, td {{ padding: 8px 10px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; white-space: nowrap; }}
+thead th {{ font: 500 11px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }}
+tbody th {{ font-weight: 500; }}
+tr:last-child th, tr:last-child td {{ border-bottom: 0; }}
+.num {{ text-align: right; }}
+.best {{ background: var(--accent-soft); color: var(--accent); font-weight: 600; }}
+.base {{ color: var(--muted); }}
+.dim {{ color: var(--muted); }}
+.win {{ color: var(--accent); font-weight: 600; }}
+.loss {{ color: var(--loss); font-weight: 600; }}
+.tie {{ color: var(--muted); }}
+.ci {{ display: block; font: 11px var(--font-mono); color: var(--muted); font-weight: 400; }}
+.muted {{ color: var(--muted); font-size: 13px; margin-top: 8px; }}
+.two {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }}
+.two > div {{ min-width: 0; }}
+ul {{ padding-left: 20px; margin: 0; display: grid; gap: 8px; max-width: 70ch; }}
+.legend {{ display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }}
+</style>
+
+<div class="wrap">
+<header>
+  <div class="eyebrow">Baseball Aptitude Scores · Answer-key experiment · MLB 2021–2026</div>
+  <h1>Which Answer Key Grades Best</h1>
+  <p class="lede">The same test (40 pitcher archetypes, 26 hitter archetypes, the same environment controls) was graded four ways. Each version was refit on odd and even games separately, then checked against the following season on the same players, with 95% bootstrap intervals on every difference.</p>
+</header>
+
+<section class="verdict" aria-label="Verdict">
+  <div class="v"><div class="who">Pitchers</div><div class="pick">Contact quality</div>
+    <p>Best on every test. Reliability {v('pitcher','contact','reliability')} vs {v('pitcher','true','reliability')} for v1 and {v('pitcher','expected','reliability')} for expected outcomes.</p></div>
+  <div class="v"><div class="who">Hitters</div><div class="pick">Expected outcomes</div>
+    <p>Best at predicting next season ({v('hitter','expected','predict avg')} vs {v('hitter','contact','predict avg')} for contact quality, a significant gap). Reliability is a tie with contact quality.</p></div>
+  <div class="v drop"><div class="who">Both</div><div class="pick">Drop RE24</div>
+    <p>Worst of the four. Pitcher reliability falls to {v('pitcher','re24','reliability')}, below even v1.</p></div>
+</section>
+
+<section>
+  <h2>The four answer keys</h2>
+  <div class="keys">
+    <div><b>True outcomes (v1)</b><span>What happened: K, walk/HBP, HR, hit on a ball in play, extra bases.</span></div>
+    <div><b>Contact quality</b><span>K and walks as v1. Batted balls graded by Statcast contact class: barrel, solid, flare/burner, or weak/topped/under.</span></div>
+    <div><b>Expected outcomes</b><span>K and walks as v1. Each batted ball graded by its xwOBA from exit velocity and launch angle.</span></div>
+    <div><b>RE24 run value</b><span>One section: the change in run expectancy across the 24 base-out states, plus runs scored.</span></div>
+  </div>
+</section>
+
+<section>
+  <h2>Hitters</h2>
+  <div class="legend"><span>Highlighted: best of the four keys.</span><span>Raw season xwOBA shown for reference.</span><span>Park row: closer to 0 is fairer.</span></div>
+  {main_table('hitter')}
+</section>
+
+<section>
+  <h2>Pitchers</h2>
+  <div class="legend"><span>Correlations flipped so higher is better (a high score means few runs allowed).</span></div>
+  {main_table('pitcher')}
+</section>
+
+<section>
+  <h2>Gain over v1, with 95% intervals</h2>
+  <div class="legend"><span class="win">Green: significantly better</span><span class="loss">Red: significantly worse</span><span>Grey: interval includes zero</span></div>
+  <div class="two">
+    <div><p class="eyebrow">Hitters</p>{diff_table('hitter', 'true', ['contact', 'expected', 're24'], DIFF_METRICS)}</div>
+    <div><p class="eyebrow">Pitchers</p>{diff_table('pitcher', 'true', ['contact', 'expected', 're24'], DIFF_METRICS)}</div>
+  </div>
+</section>
+
+<section class="two">
+  <div>
+    <h2>Head to head: contact vs expected</h2>
+    <p>Positive means contact quality is ahead.</p>
+    <p class="eyebrow">Hitters</p>{diff_table('hitter', 'expected', ['contact'], DIFF_METRICS)}
+    <p class="eyebrow" style="margin-top:14px">Pitchers</p>{diff_table('pitcher', 'expected', ['contact'], DIFF_METRICS)}
+  </div>
+  <div>
+    <h2>Against raw season xwOBA</h2>
+    <p>Raw xwOBA is the strongest simple stat here, so it is the real bar. v1 lost to it for hitters (prediction {fmt(diffs.query("side=='hitter' and key=='true' and vs=='raw xwoba' and metric=='predict avg'")['diff'].iloc[0])}). The new keys clear it:</p>
+    <p class="eyebrow">Hitters, expected outcomes</p>{diff_table('hitter', 'raw xwoba', ['expected'], DIFF_METRICS[1:3])}
+    <p class="eyebrow" style="margin-top:14px">Pitchers, contact quality</p>{diff_table('pitcher', 'raw xwoba', ['contact'], DIFF_METRICS[1:3])}
+    <p class="muted">Raw xwOBA also follows the home park (r {v('hitter','raw xwoba','park r')} hitters, {v('pitcher','raw xwoba','park r')} pitchers); the model scores do not.</p>
+  </div>
+</section>
+
+<section class="two">
+  <div>
+    <h2>Why it comes out this way</h2>
+    <ul>
+      <li><b>Results on balls in play are mostly luck and defense.</b> Under v1 the hit-on-ball-in-play section has reliability {fmt(pd.read_csv(RES/'reliability_v1_true_outcomes.csv').query("side=='pitcher' and measure=='hitting_score'")['full_reliability'].iloc[0])} for pitchers. Grading the contact itself removes that noise.</li>
+      <li><b>Hitters own their exit velocity.</b> The fine-grained xwOBA grade keeps that skill, so expected outcomes predicts hitters best.</li>
+      <li><b>Pitchers mostly control the type of contact, not its exact speed.</b> Exact EV against a pitcher is mostly noise, and the coarse contact classes average it out.</li>
+      <li><b>RE24 adds sequencing.</b> A single with the bases loaded is worth more than one with them empty, but who comes up in those spots is luck. That noise drowns the skill, worst of all for pitchers.</li>
+      <li><b>Strikeouts and walks are identical in three keys</b> (reliability about 0.90 / 0.81 for K and 0.80 / 0.71 for walks), so every difference above comes from how batted balls are graded.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Batted-ball section reliability</h2>
+    {section_rel()}
+    <p class="muted">Odd vs even games, stepped up to a full season.</p>
+  </div>
+</section>
+
+<section>
+  <h2>Caveats</h2>
+  <ul>
+    <li>Park fairness does not separate the keys: every version is within ±0.06 of zero, against 0.17–0.33 for raw wOBA.</li>
+    <li>Prediction is judged on three targets because each key has a built-in edge on one of them (expected outcomes on next-season xwOBA, for example). The average of the three is the fair summary, and the picks above hold on actual next-season wOBA alone.</li>
+    <li>RE24 here sums Statcast run-expectancy changes over each plate appearance, so it also includes steals and wild pitches during the at-bat.</li>
+    <li>Some spread estimates were still moving by a few percent when they hit the 10-round limit. This applies to all four keys alike and is small next to the gaps above.</li>
+  </ul>
+</section>
+</div>
+"""
+
+OUT.write_text(html)
+print("wrote", OUT, len(html) // 1024, "KB")

@@ -4,13 +4,13 @@
 set -e
 cd "$(dirname "$0")/src"
 PY=../.venv/bin/python
-TAG=${1:-v1_true_outcomes}
+KEY=${1:-true}  # true | contact | expected | re24
 $PY players.py 2021 2026
 $PY umpires.py 2021 2026
 $PY prepare.py
 $PY archetypes.py
 $PY batter_archetypes.py
-$PY score.py --tag $TAG
-$PY validate.py --tag $TAG
+$PY score.py --key $KEY --rebuild-pa
+$PY validate.py --key $KEY
 $PY describe_archetypes.py > ../results/archetypes_readable.txt
 $PY export_page.py

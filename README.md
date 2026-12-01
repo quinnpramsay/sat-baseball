@@ -50,9 +50,30 @@ power 0.79 / 0.33, hitting 0.39 / 0.15, gap 0.36 / 0.17. The ball-in-play sectio
 are mostly noise under true outcomes, which is the motivation for the next
 experiment.
 
+## Answer-key experiment
+
+The same test graded four ways (`src/answer_keys.py`), compared on the same
+players by `src/compare.py` with 95% bootstrap intervals:
+
+| | True outcomes (v1) | Contact quality | Expected outcomes | RE24 |
+|---|---|---|---|---|
+| Hitters: reliability | 0.598 | **0.759** | 0.747 | 0.545 |
+| Hitters: next-season stability | 0.556 | **0.688** | 0.681 | 0.530 |
+| Hitters: prediction (avg of wOBA, xwOBA, RE24) | 0.514 | 0.577 | **0.597** | 0.521 |
+| Pitchers: reliability | 0.540 | **0.717** | 0.646 | 0.388 |
+| Pitchers: next-season stability | 0.492 | **0.587** | 0.529 | 0.306 |
+| Pitchers: prediction (avg) | 0.420 | **0.472** | 0.453 | 0.314 |
+
+- **Pitchers: contact quality** wins every test (reliability +0.071 over expected, CI 0.052 to 0.094).
+- **Hitters: expected outcomes** predicts next season best (+0.020 over contact quality,
+  CI 0.005 to 0.036); reliability and stability are a tie. It also beats raw season
+  xwOBA (prediction +0.018, CI 0.009 to 0.028), which v1 did not.
+- **RE24** is worst: base-out sequencing adds luck, especially for pitchers.
+- Every key is park-neutral (|r| ≤ 0.06), against 0.17 to 0.33 for raw wOBA.
+
 ## Next
 
-- Answer-key experiments: contact quality, expected outcomes (xwOBA-type) and RE24.
+- Adopt the winners: expected outcomes for hitters, contact quality for pitchers.
 - Defense and baserunning sections, weighted by their importance relative to hitting.
 - 2PL slopes and the number of archetypes chosen by held-out fit.
 

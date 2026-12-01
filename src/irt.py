@@ -31,11 +31,20 @@ class IRTFit:
     env: dict = field(default_factory=dict)
     sigma: float = 1.0
     loglik: float = 0.0
+    phi: float = 1.0
+    family: str = "logit"
 
 
 def fit_2pl(y, person, item, n_person, n_item, env=None, offset=None,
-            outer=8, maxiter=400, verbose=True, discrim=False) -> IRTFit:
-    """env: {name: (index_array, n_levels, tau)}"""
+            outer=8, maxiter=400, verbose=True, discrim=False, family="logit") -> IRTFit:
+    """env: {name: (index_array, n_levels, tau)}
+
+    family:
+      "logit"  binary answers (dispersion fixed at 1)
+      "quasi"  fractional answers in [0,1] (e.g. xwOBA / max); logistic mean,
+               dispersion phi = mean Pearson residual^2, so bands stay honest
+      "gauss"  continuous answers (e.g. RE24 runs); identity link, phi = residual variance
+    """
     y = np.asarray(y, float)
     env = env or {}
     offset = np.zeros(len(y)) if offset is None else np.asarray(offset, float)
@@ -56,8 +65,22 @@ def fit_2pl(y, person, item, n_person, n_item, env=None, offset=None,
     sigma = 1.0
     hist = [sigma]
     base = y.mean()
+    gauss = family == "gauss"
+    phi = float(y.var()) if gauss else 1.0
     x = np.zeros(cuts[-1])
-    x[cuts[1] + n_item: cuts[3]] = -np.log(base / (1 - base))  # d init
+    x[cuts[1] + n_item: cuts[3]] = -base if gauss else -np.log(base / (1 - base))  # d init
+
+    if gauss:
+        # start sigma near its answer (method of moments on player means): EM
+        # from 1.0 crawls when per-answer signal is tiny (RE24: ~0.03 runs in 0.45 noise)
+        n_p = np.bincount(person, minlength=n_person)
+        big = n_p >= 50
+        means = np.bincount(person, y, n_person)[big] / n_p[big]
+        sigma = float(np.sqrt(max(means.var() - np.mean(phi / n_p[big]), 1e-4 * phi)))
+        hist = [sigma]
+
+    def mean_fn(eta):
+        return eta if gauss else expit(eta)
 
     def f(x):
         th, u, d, betas = unpack(x)
@@ -65,10 +88,13 @@ def fit_2pl(y, person, item, n_person, n_item, env=None, offset=None,
         eta = a[item] * th[person] - d[item] + offset
         for k, b in zip(names, betas):
             eta = eta + b[env[k][0]]
-        p = expit(eta)
-        ll = np.sum(np.logaddexp(0, eta) - y * eta)
+        p = mean_fn(eta)
+        if gauss:
+            ll = 0.5 * np.sum((y - eta) ** 2) / phi
+        else:
+            ll = np.sum(np.logaddexp(0, eta) - y * eta) / phi
         pen = 0.5 * (th @ th) / sigma ** 2 + 0.5 * (u @ u) / U_SD ** 2 + 0.5e-4 * (d @ d)
-        g = p - y
+        g = (p - y) / phi
         gth = np.bincount(person, g * a[item], n_person) + th / sigma ** 2
         gu = np.bincount(item, g * th[person], n_item) * a + u / U_SD ** 2
         gu = gu - w_item * gu.sum()
@@ -85,9 +111,10 @@ def fit_2pl(y, person, item, n_person, n_item, env=None, offset=None,
         eta = a[item] * th[person] - d[item] + offset
         for k, b in zip(names, betas):
             eta = eta + b[env[k][0]]
-        p = expit(eta)
-        info = np.bincount(person, a[item] ** 2 * p * (1 - p), n_person) + 1 / sigma ** 2
-        return th, 1 / np.sqrt(info), eta
+        p = mean_fn(eta)
+        w = np.ones_like(p) if gauss else p * (1 - p)
+        info = np.bincount(person, a[item] ** 2 * w, n_person) / phi + 1 / sigma ** 2
+        return th, 1 / np.sqrt(info), eta, p
 
     seen = np.bincount(person, minlength=n_person) > 0
     # Stage 1: discriminations held at 1 (bounds), population spread sigma by
@@ -100,10 +127,14 @@ def fit_2pl(y, person, item, n_person, n_item, env=None, offset=None,
         res = minimize(f, x, jac=True, method="L-BFGS-B", bounds=fixed_u,
                        options={"maxiter": maxiter, "maxcor": 20})
         x = res.x
-        th, se, eta = state(x)
+        th, se, eta, p = state(x)
+        if family == "gauss":
+            phi = float(np.mean((y - p) ** 2))
+        elif family == "quasi":
+            phi = float(np.mean((y - p) ** 2 / (p * (1 - p))))
         new_sigma = np.sqrt(np.mean(th[seen] ** 2 + se[seen] ** 2))
         if verbose:
-            print(f"  stage1 {it}: nll={res.fun:,.0f} sigma {sigma:.3f}->{new_sigma:.3f} "
+            print(f"  stage1 {it}: nll={res.fun:,.0f} sigma {sigma:.3f}->{new_sigma:.3f} phi {phi:.3f} "
                   f"({res.nit} it, {res.message if not res.success else 'ok'})", flush=True)
         done = abs(new_sigma - sigma) < 0.003
         hist.append(new_sigma)
@@ -127,7 +158,7 @@ def fit_2pl(y, person, item, n_person, n_item, env=None, offset=None,
         if verbose:
             print(f"  stage2: nll={res.fun:,.0f} ({res.nit} it, "
                   f"{res.message if not res.success else 'ok'})", flush=True)
-    th, se, eta = state(x)
+    th, se, eta, _ = state(x)
 
     # equivalent model with population sd(theta)=1: theta/sigma, a*sigma
     th, u, d, betas = unpack(x)
@@ -139,5 +170,9 @@ def fit_2pl(y, person, item, n_person, n_item, env=None, offset=None,
         m = np.mean(b[env[k][0]])
         env_out[k] = b - m
         d = d - m
-    ll = -np.sum(np.logaddexp(0, eta) - y * eta)
-    return IRTFit(theta=th, se=se, a=a, d=d, env=env_out, sigma=sigma, loglik=ll)
+    if gauss:
+        ll = -0.5 * np.sum((y - eta) ** 2) / phi
+    else:
+        ll = -np.sum(np.logaddexp(0, eta) - y * eta)
+    return IRTFit(theta=th, se=se, a=a, d=d, env=env_out, sigma=sigma, loglik=ll, phi=phi,
+                  family=family)
