@@ -1,5 +1,7 @@
 # Baseball Aptitude Scores
 
+**Live site: https://quinnpramsay.github.io/sat-baseball/**
+
 An SAT-style rating for every MLB hitter and pitcher, 2021–2026, on a 0–1000 scale.
 
 The SAT doesn't count right answers. It uses **item response theory (IRT)**: every
@@ -149,5 +151,6 @@ whenever the scores change. `./serve 8080` uses another port.
 `./rerun_all.sh` re-scores and re-validates every answer key and rebuilds the
 comparison (about 2–3 hours).
 
-Statcast data, results and the generated site data stay on your machine and are not
-part of this repository.
+Raw Statcast data and the full results/ folder stay on your machine and are not part of this
+repository. Only the site's derived score files (`web/data/`) are committed, so GitHub Pages can
+serve the site; it redeploys automatically when anything in `web/` changes on main.

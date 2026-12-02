@@ -1,0 +1,1 @@
+{"h": {"pts_sd": 93, "pts_010": 35}, "p": {"pts_sd": 96, "pts_010": 57}, "weights": {"h": {"contact": 0.268, "eye": 0.145, "barrel": 0.306, "solid": 0.108, "flare": 0.053, "within": 0.12}, "p": {"contact": 0.485, "eye": 0.136, "barrel": 0.17, "solid": 0.084, "flare": 0.084, "within": 0.041}}}

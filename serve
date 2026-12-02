@@ -2,7 +2,7 @@
 # Launch the Baseball Aptitude Scores website locally.
 #   ./serve          -> http://localhost:8000
 #   ./serve 8080     -> another port
-# Player data (web/data/) is generated from your local results/ and never committed.
+# Player data (web/data/) is generated from your local results/ and committed so GitHub Pages can serve it.
 set -e
 cd "$(dirname "$0")"
 PORT="${1:-8000}"
