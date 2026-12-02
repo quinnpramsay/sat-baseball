@@ -79,6 +79,14 @@ td.team-name small { color: var(--muted); font-weight: 400; margin-left: 6px; }
 .sortbtn[aria-pressed="true"] { color: var(--accent); font-weight: 600; }
 .sortbtn:hover { color: var(--ink); }
 .list-cap { margin: 16px 0 0; font-size: 13px; color: var(--muted); }
+.cohorts { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; margin-top: 12px; }
+.cohorts > div { background: var(--paper); padding: 8px 12px; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.cohorts span:first-child { font-size: 14px; font-weight: 500; flex-basis: 100%; }
+.cohorts b { font-family: var(--font-display); font-size: 20px; color: var(--accent); }
+.cohorts .pc { margin-left: 0; }
+.cohorts small { color: var(--muted); font-size: 12px; margin-left: auto; }
+.cohorts + .list-cap { margin-top: 8px; }
+.role { font: 500 11px var(--font-mono); color: var(--muted); margin-left: 6px; }
 .inc { font: 500 11px var(--font-mono); color: var(--warn); border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; margin-left: 6px; vertical-align: 1px; }
 .mini { width: 110px; }
 .mini svg { display: block; }
@@ -308,12 +316,15 @@ function teamMetric(t, key) {
   if (key === "overall") return { v: t.overall.score, pct: t.overall.pct };
   const [side, s] = key.split(":");
   if (!s) return { v: t[side].score, pct: t[side].pct };
+  if (s === "rot" || s === "pen") return { v: t[side][s].score, pct: t[side][s].pct };
   return { v: t[side].sec[s][0], pct: t[side].sec[s][1] };
 }
 function rankLabel(key) {
   if (key === "overall") return "Overall";
   const [side, s] = key.split(":");
   const base = side === "h" ? "Hitting" : "Pitching";
+  if (s === "rot") return "Rotation";
+  if (s === "pen") return "Bullpen";
   return s ? LABELS[side][s][0] : base;
 }
 const clamp = (v) => Math.max(0, Math.min(1000, v));
@@ -346,7 +357,8 @@ function setRankOptions() {
   const sel = $("rankby");
   let opts;
   if (state.side === "t") {
-    opts = [["overall", "Overall grade"], ["h", "Hitting grade"], ["p", "Pitching grade"]];
+    opts = [["overall", "Overall grade"], ["h", "Hitting grade"], ["p", "Pitching grade"],
+      ["p:rot", "Pitching · Rotation"], ["p:pen", "Pitching · Bullpen"]];
     for (const side of ["h", "p"]) for (const s of SEC) opts.push([side + ":" + s, (side === "h" ? "Hitting · " : "Pitching · ") + LABELS[side][s][0]]);
   } else {
     opts = [["score", "Total score"], ...SEC.map((s) => [s, LABELS[state.side][s][0]])];
@@ -384,9 +396,13 @@ function renderTeamCard(t) {
     }).join("");
     const unit = side === "h" ? "PA" : "BF";
     const list = [...g.top].sort((a, b) => teamSort === "n" ? b[1] - a[1] : b[2] - a[2]);
-    const top = list.map(([nm, pa, sc]) => `<tr><td>${esc(nm)}</td><td class="num tm">${pa}</td><td class="num">${sc}</td></tr>`).join("");
+    const top = list.map(([nm, pa, sc, role]) => `<tr><td>${esc(nm)}${role ? `<span class="role">${role}</span>` : ""}</td><td class="num tm">${pa}</td><td class="num">${sc}</td></tr>`).join("");
+    const cohort = side === "p" && g.rot ? `<div class="cohorts">
+        <div><span>Rotation</span><b>${Math.round(g.rot.score)}</b><span class="pc">${ord(g.rot.pct)}</span><small>${g.rot.n.toLocaleString()} BF</small></div>
+        <div><span>Bullpen</span><b>${Math.round(g.pen.score)}</b><span class="pc">${ord(g.pen.pct)}</span><small>${g.pen.n.toLocaleString()} BF</small></div>
+      </div><p class="list-cap">Pitching grade = average of rotation and bullpen, each weighted by batters faced within its own group. Sections below are averaged the same way.</p>` : "";
     const hd = (k, l) => `<th class="num"><button class="sortbtn" data-sort="${k}" aria-pressed="${teamSort === k}">${l}${teamSort === k ? " ↓" : ""}</button></th>`;
-    return `<div class="side-block"><h3>${side === "h" ? "Hitters" : "Pitchers"} <span><b>${Math.round(g.score)}</b> · ${ord(g.pct)} pctl</span></h3>
+    return `<div class="side-block"><h3>${side === "h" ? "Hitters" : "Pitchers"} <span><b>${Math.round(g.score)}</b> · ${ord(g.pct)} pctl</span></h3>${cohort}
       <div class="sections">${rows}</div>
       <p class="list-cap">Most-used ${side === "h" ? "hitters" : "pitchers"} · ${unit} with this team only</p>
       <table class="toplist"><thead><tr><th>Player</th>${hd("n", unit)}${hd("score", "Score")}</tr></thead><tbody>${top}</tbody></table></div>`;
@@ -402,7 +418,7 @@ function renderTeamCard(t) {
       </div>
     </div>
     ${block("h")}${block("p")}
-    <p class="type">Team grade = each player's score weighted by his playing time for this team. Section percentiles rank the ${n} teams.</p>`;
+    <p class="type">Hitting grade = each hitter's score weighted by his PA for this team. Pitching grade = rotation and bullpen graded separately (batters faced within each), then averaged; a start counts toward the rotation, a relief outing toward the bullpen. Percentiles rank the ${n} teams.</p>`;
   $("card").querySelectorAll(".sortbtn").forEach((b) => b.onclick = () => { teamSort = b.dataset.sort; renderTeamCard(t); });
 }
 

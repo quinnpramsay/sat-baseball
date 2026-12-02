@@ -136,8 +136,10 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 `./serve` launches the website locally (`web/`). The leaderboard ranks players by the total
 or by any one section ("Rank by"), filters by team, and has a Teams view: each team's
-hitters and pitchers graded as a group (players' scores weighted by playing time for that
-team), ranked by percentile among the 30 teams. Links: `?view=teams`, `?rank=barrel`,
+hitters and pitchers graded as a group, ranked by percentile among the 30 teams. Hitting =
+hitters' scores weighted by PA for that team. Pitching = the rotation and the bullpen graded
+separately (each weighted by batters faced within it; starts count toward the rotation,
+relief outings toward the bullpen, openers count as starters), then averaged. Links: `?view=teams`, `?rank=barrel`,
 `?view=teams&rank=p:contact`. Pages: scores and reports (`index.html`), how the answer
 key was tested (`testing.html`) and the undervalued-players test (`undervalued.html`). It builds
 the player data into `web/data/` from your local results the first time, and again

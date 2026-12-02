@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,12 +26,18 @@ TEAM_NAMES = {
 
 
 def team_pa():
-    """PA (hitters) / batters faced (pitchers) by player, season and team."""
+    """PA (hitters) / batters faced (pitchers) by player, season and team. Pitchers' batters
+    faced are split by role: SP = in games he started (faced his team's first batter; openers
+    count as starters), RP = in relief. A swingman counts in both cohorts."""
     pa = pd.read_parquet(ROOT / "data" / "processed" / "pa.parquet",
-                         columns=["batter", "pitcher", "game_year", "bat_team", "fld_team"])
+                         columns=["game_pk", "at_bat_number", "batter", "pitcher", "game_year", "bat_team", "fld_team"])
+    first = pa.loc[pa.groupby(["game_pk", "fld_team"])["at_bat_number"].idxmin(), ["game_pk", "fld_team", "pitcher"]]
+    started = pd.MultiIndex.from_frame(first)
+    pa["role"] = np.where(pd.MultiIndex.from_frame(pa[["game_pk", "fld_team", "pitcher"]]).isin(started), "SP", "RP")
     out = {}
     for side, col, tcol in (("hitter", "batter", "bat_team"), ("pitcher", "pitcher", "fld_team")):
-        t = pa.assign(team=pa[tcol].str[:-4]).groupby([col, "game_year", "team"]).size().rename("n").reset_index()
+        keys = [col, "game_year", "team"] + (["role"] if side == "pitcher" else [])
+        t = pa.assign(team=pa[tcol].str[:-4]).groupby(keys).size().rename("n").reset_index()
         out[side] = t.rename(columns={col: "player_id", "game_year": "season"})
     return out
 
@@ -40,28 +47,54 @@ def pctl(x):
     return ((x.rank(method="average") - 1) / max(len(x) - 1, 1) * 100).round().astype(int)
 
 
+def wmean(m, keys, cols):
+    """Playing-time-weighted mean of each column within groups."""
+    w = m[cols].mul(m["n"], axis=0).assign(n=m["n"], **{k: m[k] for k in keys}).groupby(keys).sum()
+    out = w[cols].div(w["n"], axis=0)
+    out["n"] = w["n"]
+    return out
+
+
 def teams(tag, tp):
-    """Team grade = playing-time-weighted mean of its players' scores (PA with THAT team)."""
+    """Hitting grade = PA-weighted mean of the team's hitters (PA with THAT team).
+    Pitching grade = average of the rotation grade and the bullpen grade, each weighted by
+    batters faced within its own cohort, so a staff isn't graded on how its innings split."""
     seasons = {}
     for side in ("hitter", "pitcher"):
         df = pd.read_csv(RES / f"{side}s_{tag}.csv")
         cols = ["score"] + [f"{s}_score" for s in SECTIONS]
         m = tp[side].merge(df[["player_id", "season", "name"] + cols], on=["player_id", "season"])
-        for c in cols:
-            m[c + "_w"] = m[c] * m["n"]
-        g = m.groupby(["season", "team"])
-        agg = pd.DataFrame({c: g[c + "_w"].sum() / g["n"].sum() for c in cols})
-        agg["n"] = g["n"].sum()
+        cohorts = {}
+        if side == "hitter":
+            agg = wmean(m, ["season", "team"], cols)
+        else:
+            by_role = wmean(m, ["season", "team", "role"], cols)
+            for role in ("SP", "RP"):
+                c = by_role.xs(role, level="role")
+                c = c.assign(pct=c.groupby(level="season")["score"].transform(pctl))
+                cohorts[role] = c
+            agg = (cohorts["SP"][cols] + cohorts["RP"][cols]) / 2
+            agg["n"] = cohorts["SP"]["n"] + cohorts["RP"]["n"]
         for c in cols:
             agg[c + "_pct"] = agg.groupby(level="season")[c].transform(pctl)
-        top = (m.sort_values("n", ascending=False).groupby(["season", "team"])
+        # most-used players with this team (a pitcher's role = where most of his batters faced came)
+        pl = m.assign(sp=np.where(m.get("role", "") == "SP", m["n"], 0)).groupby(
+            ["season", "team", "player_id"]).agg(name=("name", "first"), n=("n", "sum"), score=("score", "first"),
+                                                  sp=("sp", "sum")).reset_index()
+        pl["role"] = np.where(pl["sp"] * 2 >= pl["n"], "SP", "RP")
+        top = (pl.sort_values("n", ascending=False).groupby(["season", "team"])
                .apply(lambda x: [[r.name if isinstance(r.name, str) else "", int(r.n), int(r.score)]
-                                 for r in x.head(12).itertuples()], include_groups=False))
+                                 + ([r.role] if side == "pitcher" else []) for r in x.head(12).itertuples()],
+                      include_groups=False))
         for (season, team), r in agg.iterrows():
             t = seasons.setdefault(str(season), {}).setdefault(team, {"name": TEAM_NAMES.get(team, team)})
             t[side[0]] = {"score": round(r["score"], 1), "pct": int(r["score_pct"]), "n": int(r["n"]),
                           "sec": {s: [round(r[f"{s}_score"], 1), int(r[f"{s}_score_pct"])] for s in SECTIONS},
                           "top": top.loc[(season, team)]}
+            for role, key in (("SP", "rot"), ("RP", "pen")):
+                if role in cohorts:
+                    c = cohorts[role].loc[(season, team)]
+                    t[side[0]][key] = {"score": round(c["score"], 1), "pct": int(c["pct"]), "n": int(c["n"])}
     for season, ts in seasons.items():
         ov = pd.Series({k: (v["h"]["score"] + v["p"]["score"]) / 2 for k, v in ts.items() if "h" in v and "p" in v})
         op = pctl(ov)
@@ -80,7 +113,8 @@ def main(tag=SCORES):
     for side in ("hitter", "pitcher"):
         df = pd.read_csv(RES / f"{side}s_{tag}.csv")
         # every team a player played for that season, most playing time first
-        tm = (tp[side].sort_values("n", ascending=False).groupby(["player_id", "season"])["team"]
+        tm = (tp[side].groupby(["player_id", "season", "team"])["n"].sum().reset_index()
+              .sort_values("n", ascending=False).groupby(["player_id", "season"])["team"]
               .agg(",".join))
         df = df.join(tm, on=["player_id", "season"])
         type_col = "batter_type" if side == "hitter" else "pitcher_type"
