@@ -1,11 +1,11 @@
-"""Build the answer-key experiment report (results/page/answer_keys.html) from the result CSVs."""
+"""Build the testing page (web/testing.html) from the result CSVs."""
 from pathlib import Path
 
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
-OUT = RES / "page" / "answer_keys.html"
+OUT = RES.parent / "web" / "testing.html"
 KEYS = ["true", "contact", "expected", "re24", "graded", "ensemble", "weighted"]
 NAME = {"true": "True outcomes (v1)", "contact": "Contact quality", "expected": "Expected outcomes",
         "re24": "RE24 run value", "graded": "Graded Contact", "ensemble": "Ensemble (average)",
@@ -110,38 +110,41 @@ def v(side, who, m):
 DIFF_METRICS = [("reliability", "Reliability"), ("stability", "Next season"), ("predict avg", "Prediction avg"),
                 ("park r", "Park |r|")]
 
-html = f"""<title>Which Answer Key Grades Best</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+html = f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which Answer Key Grades Best</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 /* Layout: single reading column of findings, verdict first, then evidence tables. Same answer-sheet identity as the score report. */
 :root {{
-  --paper: #f5f8f3; --sheet: #ffffff; --ink: #16241d; --muted: #5a6a61; --rule: #d3ded6;
-  --accent: #1d6a4c; --accent-soft: rgba(29,106,76,.12); --loss: #a3432b; --loss-soft: rgba(163,67,43,.10);
+  --paper: #f3eee2; --sheet: #fbf8f1; --ink: #26231d; --muted: #675f52; --rule: #ddd4c2;
+  --accent: #24466b; --accent-soft: rgba(36,70,107,.11); --loss: #a3432b; --loss-soft: rgba(163,67,43,.10);
+  color-scheme: light;
   --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
   --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 }}
-@media (prefers-color-scheme: dark) {{ :root:not([data-theme="light"]) {{
-  --paper: #0e1512; --sheet: #141e19; --ink: #e2ebe5; --muted: #93a49a; --rule: #26352d;
-  --accent: #5cc195; --accent-soft: rgba(92,193,149,.16); --loss: #ee8a6f; --loss-soft: rgba(238,138,111,.12); color-scheme: dark; }} }}
-:root[data-theme="dark"] {{
-  --paper: #0e1512; --sheet: #141e19; --ink: #e2ebe5; --muted: #93a49a; --rule: #26352d;
-  --accent: #5cc195; --accent-soft: rgba(92,193,149,.16); --loss: #ee8a6f; --loss-soft: rgba(238,138,111,.12); color-scheme: dark; }}
 * {{ box-sizing: border-box; }}
-body {{ background: var(--paper); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.55; }}
+html {{ accent-color: var(--accent); caret-color: var(--accent); scrollbar-color: #c8bea9 var(--paper); }}
+::selection {{ background: rgba(36,70,107,.18); color: var(--ink); }}
+a {{ color: var(--accent); text-underline-offset: 3px; }}
+body {{ background: var(--paper); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.55; margin: 0; }}
 .wrap {{ max-width: 980px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 32px 56px; display: grid; gap: 36px; }}
-.eyebrow {{ font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }}
-h1 {{ font-family: var(--font-display); font-weight: 800; font-size: clamp(30px, 5vw, 44px); line-height: 1.05; margin: 6px 0 10px; text-wrap: balance; }}
+.eyebrow {{ font-size: 14px; font-weight: 600; color: var(--ink); margin: 0 0 6px; }}
+.meta {{ margin: 10px 0 0; font-size: 14px; color: var(--muted); }}
+h1 {{ font-family: var(--font-display); font-weight: 800; font-size: clamp(32px, 5vw, 46px); line-height: 1.02; letter-spacing: -0.015em; margin: 32px 0 12px; text-wrap: balance; }}
 h2 {{ font-family: var(--font-display); font-weight: 700; font-size: 22px; margin: 0 0 10px; text-wrap: balance; }}
 p {{ max-width: 68ch; margin: 0 0 10px; }}
 .lede {{ color: var(--muted); }}
 .verdict {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }}
 .v {{ background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 16px; min-width: 0; }}
-.v .who {{ font-family: var(--font-mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }}
-.v .pick {{ font-family: var(--font-display); font-weight: 800; font-size: 22px; margin: 4px 0 6px; color: var(--accent); }}
+.v .who {{ font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }}
+.v .pick {{ font-family: var(--font-display); font-weight: 800; font-size: 22px; line-height: 1.15; margin: 0 0 4px; color: var(--accent); }}
 .v.drop .pick {{ color: var(--loss); }}
 .v p {{ font-size: 14px; margin: 0; }}
 .keys {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }}
@@ -167,21 +170,26 @@ tr:last-child th, tr:last-child td {{ border-bottom: 0; }}
 .two > div {{ min-width: 0; }}
 ul {{ padding-left: 20px; margin: 0; display: grid; gap: 8px; max-width: 70ch; }}
 .legend {{ display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }}
+.site-nav {{ display: flex; flex-wrap: wrap; gap: 6px 22px; padding-top: 18px; font: 500 14px var(--font-body); }}
+.site-nav a {{ color: var(--muted); text-decoration: none; padding-bottom: 3px; border-bottom: 2px solid transparent; }}
+.site-nav a:hover {{ color: var(--ink); }}
+.site-nav a[aria-current="page"] {{ color: var(--accent); border-bottom-color: var(--accent); }}
 </style>
-
+</head>
+<body>
 <div class="wrap">
+<nav class="site-nav" aria-label="Site"><a href="index.html">Scores</a><a href="testing.html" aria-current="page">How it was tested</a><a href="undervalued.html">Undervalued players</a></nav>
 <header>
-  <div class="eyebrow">Baseball Aptitude Scores · Answer-key experiment · MLB 2021–2026</div>
   <h1>Which Answer Key Grades Best</h1>
   <p class="lede">The same test (40 pitcher archetypes, 26 hitter archetypes, the same environment controls) was graded six ways (plus an optimally weighted version of Graded Contact), always with one definition of success shared by hitters and pitchers. Each version was refit on odd and even games separately, then checked against the following season on the same players, with 95% bootstrap intervals on every difference.</p>
 </header>
 
 <section class="verdict" aria-label="Verdict">
-  <div class="v"><div class="who">Official</div><div class="pick">Graded Contact, weighted</div>
+  <div class="v"><div class="pick">Graded Contact, weighted</div><div class="who">The official score</div>
     <p>Graded Contact's six sections, with each section's weight in the total learned from the data. Most reliable and most stable on both sides (reliability {v('hitter','weighted','reliability')} / {v('pitcher','weighted','reliability')}); for pitchers it also predicts next season best of all seven ({v('pitcher','weighted','predict avg')}).</p></div>
-  <div class="v"><div class="who">One key for both</div><div class="pick">Graded Contact</div>
+  <div class="v"><div class="pick">Graded Contact</div><div class="who">The answer key, before weighting</div>
     <p>Contact class plus xwOBA within the class. Best of all six for hitters (reliability {v('hitter','graded','reliability')}, prediction {v('hitter','graded','predict avg')}) and close behind contact quality for pitchers (reliability {v('pitcher','graded','reliability')} vs {v('pitcher','contact','reliability')}).</p></div>
-  <div class="v drop"><div class="who">Drop</div><div class="pick">RE24 and averaging</div>
+  <div class="v drop"><div class="pick">RE24 and averaging</div><div class="who">Dropped</div>
     <p>RE24 is worst everywhere. Averaging the contact and expected scores is never best on either side.</p></div>
 </section>
 
@@ -268,6 +276,8 @@ ul {{ padding-left: 20px; margin: 0; display: grid; gap: 8px; max-width: 70ch; }
   </ul>
 </section>
 </div>
+</body>
+</html>
 """
 
 OUT.write_text(html)

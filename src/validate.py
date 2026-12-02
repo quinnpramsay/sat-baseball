@@ -50,7 +50,8 @@ def split_half(pa, tag, key):
             ppl, _ = S.score_side(sub, side, fits, key)
             out[(side, half)] = ppl.set_index(["player_id", "season"])
     rows, halves = [], []
-    cols = ["pa", "score"] + [f"{s}_score" for s in key.sections]
+    cols = (["pa", "score", "value_std_form"] + [f"{s}_score" for s in key.sections]
+            + [f"th_{s}" for s in key.sections] + [f"se_{s}" for s in key.sections])
     for side in ("hitter", "pitcher"):
         a, b = out[(side, 0)][cols], out[(side, 1)][cols]
         j = a.join(b, lsuffix="_a", rsuffix="_b", how="inner")

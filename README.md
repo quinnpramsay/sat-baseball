@@ -127,9 +127,24 @@ version is park-neutral (|r| ≤ 0.06), against 0.17 to 0.33 for raw wOBA.
 ## Running it
 
 ```
+git clone https://github.com/quinnpramsay/sat-baseball && cd sat-baseball
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python src/download.py 2021 2026   # Statcast pitch data, ~1 hour
 ./run.sh                                     # archetypes, Graded Contact scoring, validation
+./serve                                      # open the website at http://localhost:8000
 ```
 
-Data and results are kept locally and are not part of this repository.
+`./serve` launches the website locally (`web/`). The leaderboard ranks players by the total
+or by any one section ("Rank by"), filters by team, and has a Teams view: each team's
+hitters and pitchers graded as a group (players' scores weighted by playing time for that
+team), ranked by percentile among the 30 teams. Links: `?view=teams`, `?rank=barrel`,
+`?view=teams&rank=p:contact`. Pages: scores and reports (`index.html`), how the answer
+key was tested (`testing.html`) and the undervalued-players test (`undervalued.html`). It builds
+the player data into `web/data/` from your local results the first time, and again
+whenever the scores change. `./serve 8080` uses another port.
+
+`./rerun_all.sh` re-scores and re-validates every answer key and rebuilds the
+comparison (about 2–3 hours).
+
+Statcast data, results and the generated site data stay on your machine and are not
+part of this repository.

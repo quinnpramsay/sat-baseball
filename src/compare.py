@@ -10,7 +10,7 @@ Tests (players with 300+ PA/BF; pitchers' correlations sign-flipped so higher = 
 
 Every difference vs v1 (true outcomes) and vs raw season xwOBA, plus contact vs expected,
 gets a 95% bootstrap CI
-(players resampled).
+(players resampled, all of a player's seasons together).
 Writes results/comparison.csv and results/comparison_diffs.csv.
 """
 from pathlib import Path
@@ -46,10 +46,18 @@ def corr(a, b):
     return np.corrcoef(a, b)[0, 1]
 
 
-def boot(fn, n):
-    """fn(idx) -> dict of metric values; returns (point, samples)"""
-    point = fn(np.arange(n))
-    samples = [fn(rng.integers(0, n, n)) for _ in range(B)]
+def boot(fn, players):
+    """fn(idx) -> dict of metric values; returns (point, samples).
+    Cluster bootstrap: resample PLAYERS (all of a player's seasons together), since one
+    player's seasons are not independent."""
+    players = np.asarray(players)
+    uniq, inv = np.unique(players, return_inverse=True)
+    rows_of = pd.Series(np.arange(len(players))).groupby(inv).apply(np.array).to_numpy()
+    point = fn(np.arange(len(players)))
+    samples = []
+    for _ in range(B):
+        pick = rng.integers(0, len(uniq), len(uniq))
+        samples.append(fn(np.concatenate(rows_of[pick])))
     return point, pd.DataFrame(samples)
 
 
@@ -88,7 +96,7 @@ def main():
                     out[(rk, f"predict {t2[2:]}")] = corr(d[t], d[f"{t2}_next"])
                 out[(rk, "predict avg")] = np.mean([out[(rk, f"predict {t2[2:]}")] for t2 in TARGETS])
             return out
-        pt, smp = boot(yfn, len(yy))
+        pt, smp = boot(yfn, yy["player_id"])
 
         # --- park fairness
         def pfn(idx):
@@ -97,7 +105,7 @@ def main():
             for t in TARGETS:
                 out[(f"raw {t[2:]}", "park r")] = corr(d[t], d["env"])
             return out
-        ppt, psmp = boot(pfn, len(pk))
+        ppt, psmp = boot(pfn, pk["player_id"])
         pt.update(ppt)
         smp = pd.concat([smp, psmp], axis=1)
 
@@ -118,7 +126,7 @@ def main():
                 rr = corr(d[f"{k}_a"], d[f"{k}_b"])
                 out[(k, "reliability")] = 2 * rr / (1 + rr)
             return out
-        hpt, hsmp = boot(hfn, len(hv))
+        hpt, hsmp = boot(hfn, hv["player_id"])
         pt.update(hpt)
         smp = pd.concat([smp, hsmp], axis=1)
 

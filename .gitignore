@@ -1,10 +1,9 @@
 .venv/
 data/
-results/*
-!results/page/
-results/page/*
-!results/page/report.html
-!results/page/answer_keys.html
+results/
+web/data/
 __pycache__/
 *.pyc
 .DS_Store
+.claude/
+.impeccable/

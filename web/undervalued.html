@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can the Score Find Undervalued Players?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --paper: #f3eee2; --sheet: #fbf8f1; --ink: #26231d; --muted: #675f52; --rule: #ddd4c2;
+  --accent: #24466b; --accent-soft: rgba(36,70,107,.11); --loss: #a3432b; color-scheme: light;
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+html { accent-color: var(--accent); caret-color: var(--accent); scrollbar-color: #c8bea9 var(--paper); }
+::selection { background: rgba(36,70,107,.18); color: var(--ink); }
+* { box-sizing: border-box; }
+body { background: var(--paper); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.55; margin: 0; }
+a { color: var(--accent); text-underline-offset: 3px; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-left, 0px)) 64px; }
+.site-nav { display: flex; flex-wrap: wrap; gap: 6px 22px; padding-top: 18px; font: 500 14px var(--font-body); }
+.site-nav a { color: var(--muted); text-decoration: none; padding-bottom: 3px; border-bottom: 2px solid transparent; }
+.site-nav a:hover { color: var(--ink); }
+.site-nav a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
+h1 { font-family: var(--font-display); font-weight: 800; font-size: clamp(32px, 5vw, 46px); line-height: 1.02; letter-spacing: -0.015em; margin: 32px 0 12px; text-wrap: balance; }
+h2 { font-family: var(--font-display); font-weight: 800; font-size: 24px; margin: 44px 0 10px; text-wrap: balance; }
+h3 { font-family: var(--font-display); font-weight: 700; font-size: 17px; margin: 24px 0 8px; }
+p { max-width: 68ch; margin: 0 0 12px; text-wrap: pretty; }
+.lede { color: var(--muted); }
+.findings { display: grid; gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; margin-top: 24px; }
+.finding { background: var(--sheet); padding: 16px 18px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; align-items: baseline; }
+.finding b.t { font-size: 16px; }
+.finding p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 15px; }
+.verdict { font: 600 13px var(--font-body); white-space: nowrap; }
+.yes { color: var(--accent); } .some { color: #8a6414; } .no { color: var(--loss); }
+.tablebox { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); margin: 10px 0 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; font-variant-numeric: tabular-nums; }
+th { font: 500 12px var(--font-body); color: var(--muted); text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+tbody th { font: 500 14px var(--font-body); color: var(--ink); }
+td { padding: 8px 12px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+tr:last-child td, tr:last-child th { border-bottom: 0; }
+.num { text-align: right; }
+td.name { font-weight: 500; }
+.ci { display: block; font: 12px var(--font-mono); color: var(--muted); font-weight: 400; }
+.win { color: var(--accent); } .loss { color: var(--loss); }
+.two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.two > div { min-width: 0; }
+.note { font-size: 14px; color: var(--muted); }
+ul { padding-left: 20px; margin: 0; display: grid; gap: 8px; max-width: 70ch; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="site-nav" aria-label="Site"><a href="index.html">Scores</a><a href="testing.html">How it was tested</a><a href="undervalued.html" aria-current="page">Undervalued players</a></nav>
+<h1>Can the Score Find Undervalued Players?</h1>
+<p class="lede">A player's results (his wOBA) depend on his park, his defense and luck; his aptitude score does not. When the two disagree, which one is right about next year? Each player is flagged using one season only, then checked against the next. Players with 300+ PA or batters faced in both seasons, 2021–2026.</p>
+<p class="note">Gap = the wOBA his score implies minus the wOBA he posted, in points of wOBA (.010 = 10 points). Positive = his results understated his skill. For pitchers, “better” means less wOBA allowed.</p>
+
+<div class="findings">
+  <div class="finding"><b class="t">Undervalued players rebound, overvalued players fall back</b><span class="verdict yes">Yes</span>
+    <p>The most undervalued 20% of hitters gained +18 points of wOBA the next year (they were +26 below their score); the most overvalued lost -30. Pitchers: +28 and -22.</p></div>
+  <div class="finding"><b class="t">Better than what teams already have</b><span class="verdict some">Slightly</span>
+    <p>Most of that rebound is regression to the mean plus the public xwOBA “luck” gap. The score explains next-year change about as well as xwOBA alone (R² 0.303 vs 0.306 for hitters, 0.305 vs 0.299 for pitchers), and adds a small amount on top of both: pitchers +0.012 <span class=ci>+0.001 to +0.030</span> (clearly above zero), hitters +0.004 <span class=ci>+0.000 to +0.011</span> (borderline: the interval touches zero).</p></div>
+  <div class="finding"><b class="t">Undervalued pitchers rebound most behind a better defense</b><span class="verdict yes">Yes, small sample</span>
+    <p>Undervalued pitchers who moved to a better defense gained +45 (+31 to +60); those who moved to a worse one, +8 (-13 to +32). Only 20 and 10 pitchers.</p></div>
+  <div class="finding"><b class="t">A better park makes undervalued players rebound more</b><span class="verdict no">Not detected</span>
+    <p>Moving to a friendlier or tougher park made no measurable difference for hitters or pitchers. The rebound happens wherever they go: it is mostly luck evening out, not the new situation.</p></div>
+  <div class="finding"><b class="t">Forecasting a traded player's next season</b><span class="verdict some">Slightly better</span>
+    <p>Average miss in points of wOBA for players who changed teams. Hitters: last year's wOBA 28.6, regressed 24.1, aptitude score 23.8, score + new park 23.8. Pitchers: 31.6, 25.4, 24.3, 23.5.</p></div>
+</div>
+
+<h2>What happened next year</h2>
+<p>Average change in wOBA the following season, in points (95% interval below). Undervalued players should rise; overvalued players should fall.</p>
+<div class="two">
+  <div><h3>Hitters</h3><div class=tablebox><table><thead><tr><th></th><th class=num colspan=3>Undervalued (top 20% gap)</th><th class=num colspan=3>Overvalued (bottom 20%)</th></tr><tr><th>Who</th><th class=num>Players</th><th class=num>Gap</th><th class=num>Next year</th><th class=num>Players</th><th class=num>Gap</th><th class=num>Next year</th></tr></thead><tbody><tr><th scope=row>All</th><td class=num>197</td><td class=num>+26</td><td class=num><b>+18</b><span class="ci">+14 to +23</span></td><td class=num>197</td><td class=num>-30</td><td class=num><b>-30</b><span class="ci">-34 to -26</span></td></tr><tr><th scope=row>Stayed</th><td class=num>146</td><td class=num>+26</td><td class=num><b>+19</b><span class="ci">+14 to +25</span></td><td class=num>160</td><td class=num>-30</td><td class=num><b>-29</b><span class="ci">-34 to -24</span></td></tr><tr><th scope=row>Moved</th><td class=num>51</td><td class=num>+26</td><td class=num><b>+14</b><span class="ci">+5 to +23</span></td><td class=num>37</td><td class=num>-28</td><td class=num><b>-36</b><span class="ci">-47 to -25</span></td></tr><tr><th scope=row>Moved to a better park</th><td class=num>21</td><td class=num>+26</td><td class=num><b>+14</b><span class="ci">-1 to +28</span></td><td class=num>11</td><td class=num>-25</td><td class=num><b>-21</b><span class="ci">-36 to -5</span></td></tr><tr><th scope=row>Moved to a worse park</th><td class=num>16</td><td class=num>+26</td><td class=num><b>+16</b><span class="ci">+2 to +28</span></td><td class=num>22</td><td class=num>-30</td><td class=num><b>-46</b><span class="ci">-60 to -33</span></td></tr></tbody></table></div></div>
+  <div><h3>Pitchers</h3><div class=tablebox><table><thead><tr><th></th><th class=num colspan=3>Undervalued (top 20% gap)</th><th class=num colspan=3>Overvalued (bottom 20%)</th></tr><tr><th>Who</th><th class=num>Players</th><th class=num>Gap</th><th class=num>Next year</th><th class=num>Players</th><th class=num>Gap</th><th class=num>Next year</th></tr></thead><tbody><tr><th scope=row>All</th><td class=num>114</td><td class=num>+31</td><td class=num><b>+28</b><span class="ci">+21 to +34</span></td><td class=num>114</td><td class=num>-30</td><td class=num><b>-22</b><span class="ci">-28 to -16</span></td></tr><tr><th scope=row>Stayed</th><td class=num>79</td><td class=num>+31</td><td class=num><b>+25</b><span class="ci">+18 to +33</span></td><td class=num>83</td><td class=num>-30</td><td class=num><b>-21</b><span class="ci">-28 to -14</span></td></tr><tr><th scope=row>Moved</th><td class=num>35</td><td class=num>+30</td><td class=num><b>+33</b><span class="ci">+20 to +46</span></td><td class=num>31</td><td class=num>-29</td><td class=num><b>-25</b><span class="ci">-36 to -15</span></td></tr><tr><th scope=row>Moved to a better park</th><td class=num>21</td><td class=num>+30</td><td class=num><b>+41</b><span class="ci">+24 to +59</span></td><td class=num>9</td><td class=num>-29</td><td class=num><b>-38</b><span class="ci">-56 to -20</span></td></tr><tr><th scope=row>Moved to a worse park</th><td class=num>10</td><td class=num>+32</td><td class=num><b>+31</b><span class="ci">+19 to +45</span></td><td class=num>17</td><td class=num>-28</td><td class=num><b>-18</b><span class="ci">-31 to -6</span></td></tr><tr><th scope=row>Moved to a better defense</th><td class=num>20</td><td class=num>+30</td><td class=num><b>+45</b><span class="ci">+31 to +60</span></td><td class=num>5</td><td class=num>-25</td><td class=num><b>-21</b><span class="ci">-36 to -4</span></td></tr><tr><th scope=row>Moved to a worse defense</th><td class=num>10</td><td class=num>+30</td><td class=num><b>+8</b><span class="ci">-13 to +32</span></td><td class=num>16</td><td class=num>-31</td><td class=num><b>-24</b><span class="ci">-38 to -9</span></td></tr></tbody></table></div></div>
+</div>
+
+<h2>Undervalued players who changed teams</h2>
+<p>The biggest gaps where the score said “better than his numbers,” and what he did for his new team.</p>
+<div class="two">
+  <div><h3>Hitters</h3><div class=tablebox><table><thead><tr><th>Player</th><th class=num>Season</th><th>Moved</th><th class=num>Score</th><th class=num>wOBA</th><th class=num>Score says</th><th class=num>Next year</th><th class=num>Change</th></tr></thead><tbody><tr><td class=name>Carlos Santana</td><td class=num>2022</td><td>SEA → PIT</td><td class=num>616</td><td class=num>310</td><td class=num>357</td><td class=num>332</td><td class='num win'><b>+23</b></td></tr><tr><td class=name>Jackie Bradley Jr.</td><td class=num>2021</td><td>MIL → BOS</td><td class=num>307</td><td class=num>236</td><td class=num>281</td><td class=num>257</td><td class='num win'><b>+21</b></td></tr><tr><td class=name>Joey Gallo</td><td class=num>2022</td><td>NYY → MIN</td><td class=num>521</td><td class=num>285</td><td class=num>330</td><td class=num>319</td><td class='num win'><b>+34</b></td></tr><tr><td class=name>Christopher Morel</td><td class=num>2024</td><td>CHC → TB</td><td class=num>518</td><td class=num>289</td><td class=num>332</td><td class=num>310</td><td class='num win'><b>+21</b></td></tr><tr><td class=name>Michael Conforto</td><td class=num>2025</td><td>LAD → CHC</td><td class=num>516</td><td class=num>292</td><td class=num>333</td><td class=num>348</td><td class='num win'><b>+57</b></td></tr><tr><td class=name>Tommy Pham</td><td class=num>2021</td><td>SD → CIN</td><td class=num>607</td><td class=num>333</td><td class=num>369</td><td class=num>308</td><td class='num loss'><b>-25</b></td></tr><tr><td class=name>Carlos Santana</td><td class=num>2021</td><td>KC → SEA</td><td class=num>518</td><td class=num>307</td><td class=num>343</td><td class=num>310</td><td class='num '><b>+2</b></td></tr><tr><td class=name>Harrison Bader</td><td class=num>2023</td><td>NYY → NYM</td><td class=num>422</td><td class=num>279</td><td class=num>313</td><td class=num>288</td><td class='num win'><b>+9</b></td></tr><tr><td class=name>Gary Sánchez</td><td class=num>2021</td><td>NYY → MIN</td><td class=num>548</td><td class=num>319</td><td class=num>352</td><td class=num>292</td><td class='num loss'><b>-27</b></td></tr><tr><td class=name>Dane Myers</td><td class=num>2025</td><td>MIA → CIN</td><td class=num>451</td><td class=num>282</td><td class=num>314</td><td class=num>331</td><td class='num win'><b>+49</b></td></tr><tr><td class=name>Jorge Soler</td><td class=num>2021</td><td>KC → MIA</td><td class=num>602</td><td class=num>336</td><td class=num>368</td><td class=num>314</td><td class='num loss'><b>-22</b></td></tr><tr><td class=name>Marcus Semien</td><td class=num>2025</td><td>TEX → NYM</td><td class=num>521</td><td class=num>304</td><td class=num>334</td><td class=num>291</td><td class='num loss'><b>-12</b></td></tr></tbody></table></div></div>
+  <div><h3>Pitchers</h3><div class=tablebox><table><thead><tr><th>Player</th><th class=num>Season</th><th>Moved</th><th class=num>Score</th><th class=num>wOBA allowed</th><th class=num>Score says</th><th class=num>Next year</th><th class=num>Change</th></tr></thead><tbody><tr><td class=name>Walker Buehler</td><td class=num>2024</td><td>LAD → BOS</td><td class=num>434</td><td class=num>395</td><td class=num>337</td><td class=num>353</td><td class='num win'><b>+41</b></td></tr><tr><td class=name>Luis Severino</td><td class=num>2023</td><td>NYY → NYM</td><td class=num>406</td><td class=num>406</td><td class=num>352</td><td class=num>314</td><td class='num win'><b>+92</b></td></tr><tr><td class=name>Eduardo Rodriguez</td><td class=num>2021</td><td>BOS → DET</td><td class=num>631</td><td class=num>341</td><td class=num>296</td><td class=num>333</td><td class='num win'><b>+8</b></td></tr><tr><td class=name>Luke Weaver</td><td class=num>2023</td><td>CIN → NYY</td><td class=num>412</td><td class=num>395</td><td class=num>351</td><td class=num>270</td><td class='num win'><b>+125</b></td></tr><tr><td class=name>Trevor Williams</td><td class=num>2021</td><td>CHC → NYM</td><td class=num>470</td><td class=num>383</td><td class=num>339</td><td class=num>317</td><td class='num win'><b>+66</b></td></tr><tr><td class=name>Slade Cecconi</td><td class=num>2024</td><td>AZ → CLE</td><td class=num>474</td><td class=num>369</td><td class=num>326</td><td class=num>324</td><td class='num win'><b>+45</b></td></tr><tr><td class=name>Shane Baz</td><td class=num>2025</td><td>TB → BAL</td><td class=num>575</td><td class=num>338</td><td class=num>301</td><td class=num>321</td><td class='num win'><b>+17</b></td></tr><tr><td class=name>Chad Kuhl</td><td class=num>2021</td><td>PIT → COL</td><td class=num>465</td><td class=num>377</td><td class=num>340</td><td class=num>376</td><td class='num '><b>+0</b></td></tr><tr><td class=name>Vince Velasquez</td><td class=num>2021</td><td>PHI → CWS</td><td class=num>405</td><td class=num>392</td><td class=num>356</td><td class=num>319</td><td class='num win'><b>+74</b></td></tr><tr><td class=name>Garrett Crochet</td><td class=num>2024</td><td>CWS → BOS</td><td class=num>737</td><td class=num>290</td><td class=num>255</td><td class=num>277</td><td class='num win'><b>+13</b></td></tr><tr><td class=name>Chris Flexen</td><td class=num>2023</td><td>COL → CWS</td><td class=num>354</td><td class=num>399</td><td class=num>366</td><td class=num>365</td><td class='num win'><b>+34</b></td></tr><tr><td class=name>Jack Flaherty</td><td class=num>2023</td><td>STL → DET</td><td class=num>490</td><td class=num>362</td><td class=num>330</td><td class=num>293</td><td class='num win'><b>+69</b></td></tr></tbody></table></div></div>
+</div>
+
+<h2>Overvalued players who changed teams</h2>
+<p>The score said “worse than his numbers.”</p>
+<div class="two">
+  <div><h3>Hitters</h3><div class=tablebox><table><thead><tr><th>Player</th><th class=num>Season</th><th>Moved</th><th class=num>Score</th><th class=num>wOBA</th><th class=num>Score says</th><th class=num>Next year</th><th class=num>Change</th></tr></thead><tbody><tr><td class=name>Luis Arraez</td><td class=num>2023</td><td>MIA → SD</td><td class=num>479</td><td class=num>377</td><td class=num>329</td><td class=num>330</td><td class='num loss'><b>-47</b></td></tr><tr><td class=name>Xander Bogaerts</td><td class=num>2022</td><td>BOS → SD</td><td class=num>505</td><td class=num>370</td><td class=num>325</td><td class=num>351</td><td class='num loss'><b>-20</b></td></tr><tr><td class=name>Jesse Winker</td><td class=num>2021</td><td>CIN → SEA</td><td class=num>624</td><td class=num>415</td><td class=num>374</td><td class=num>320</td><td class='num loss'><b>-95</b></td></tr><tr><td class=name>William Contreras</td><td class=num>2022</td><td>ATL → MIL</td><td class=num>560</td><td class=num>380</td><td class=num>341</td><td class=num>367</td><td class='num loss'><b>-13</b></td></tr><tr><td class=name>Trea Turner</td><td class=num>2021</td><td>WSH → LAD</td><td class=num>554</td><td class=num>392</td><td class=num>354</td><td class=num>353</td><td class='num loss'><b>-38</b></td></tr><tr><td class=name>Adam Frazier</td><td class=num>2021</td><td>PIT → SEA</td><td class=num>412</td><td class=num>350</td><td class=num>312</td><td class=num>282</td><td class='num loss'><b>-68</b></td></tr><tr><td class=name>Kyle Tucker</td><td class=num>2024</td><td>HOU → CHC</td><td class=num>701</td><td class=num>419</td><td class=num>384</td><td class=num>366</td><td class='num loss'><b>-53</b></td></tr><tr><td class=name>Joc Pederson</td><td class=num>2024</td><td>AZ → TEX</td><td class=num>602</td><td class=num>391</td><td class=num>356</td><td class=num>283</td><td class='num loss'><b>-108</b></td></tr></tbody></table></div></div>
+  <div><h3>Pitchers</h3><div class=tablebox><table><thead><tr><th>Player</th><th class=num>Season</th><th>Moved</th><th class=num>Score</th><th class=num>wOBA allowed</th><th class=num>Score says</th><th class=num>Next year</th><th class=num>Change</th></tr></thead><tbody><tr><td class=name>Tyler Mahle</td><td class=num>2025</td><td>TEX → SF</td><td class=num>465</td><td class=num>271</td><td class=num>328</td><td class=num>315</td><td class='num loss'><b>-44</b></td></tr><tr><td class=name>Chris Flexen</td><td class=num>2022</td><td>SEA → COL</td><td class=num>349</td><td class=num>317</td><td class=num>360</td><td class=num>399</td><td class='num loss'><b>-82</b></td></tr><tr><td class=name>Michael Lorenzen</td><td class=num>2024</td><td>TEX → KC</td><td class=num>391</td><td class=num>308</td><td class=num>349</td><td class=num>344</td><td class='num loss'><b>-36</b></td></tr><tr><td class=name>Michael Tonkin</td><td class=num>2023</td><td>ATL → NYY</td><td class=num>489</td><td class=num>294</td><td class=num>331</td><td class=num>306</td><td class='num loss'><b>-13</b></td></tr><tr><td class=name>Justin Verlander</td><td class=num>2022</td><td>HOU → NYM</td><td class=num>686</td><td class=num>230</td><td class=num>265</td><td class=num>295</td><td class='num loss'><b>-64</b></td></tr><tr><td class=name>Taijuan Walker</td><td class=num>2022</td><td>NYM → PHI</td><td class=num>438</td><td class=num>301</td><td class=num>335</td><td class=num>323</td><td class='num loss'><b>-23</b></td></tr><tr><td class=name>Tyler Anderson</td><td class=num>2022</td><td>LAD → LAA</td><td class=num>515</td><td class=num>279</td><td class=num>314</td><td class=num>351</td><td class='num loss'><b>-72</b></td></tr><tr><td class=name>Ross Stripling</td><td class=num>2022</td><td>TOR → SF</td><td class=num>529</td><td class=num>276</td><td class=num>310</td><td class=num>354</td><td class='num loss'><b>-77</b></td></tr></tbody></table></div></div>
+</div>
+
+<h2>Read this before acting on it</h2>
+<ul>
+  <li><b>Moves are not random.</b> Teams choose whom to trade for and sign, so movers differ from stayers in ways this test can't see.</li>
+  <li><b>Small groups.</b> The moved-to-a-better-defense result rests on 20 pitchers; treat it as a lead, not a law.</li>
+  <li><b>One known blind spot.</b> Hitters who top lots of grounders (often fast runners) beat their scores by about 14 points of wOBA more than fly-ball hitters the next year. Speed is barely in the grading.</li>
+  <li><b>Park factors</b> use all six seasons pooled per park, so one season's luck in a park doesn't leak in. Team defense uses only the season the player is flagged in.</li>
+</ul>
+</div>
+</body>
+</html>

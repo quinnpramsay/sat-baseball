@@ -44,7 +44,7 @@ def training_rows(h, hw, good):
     d = d[(d["pa_a"] >= MIN_HALF) & (d["pa_b"] >= MIN_HALF)]
     parts = []
     for x, y in (("a", "b"), ("b", "a")):
-        X = d[[(f"{s}_score_{x}" if s else f"score_{x}") for s in FEAT]].to_numpy() - 500
+        X = d[[f"{c}_{x}" for c in FEAT]].to_numpy()
         parts.append(pd.DataFrame(X, columns=FEAT).assign(
             y=good * d[f"woba_{y}"].to_numpy(), w=d[f"n_{y}"].to_numpy(),
             player_id=d["player_id"].to_numpy(), season=d["season"].to_numpy()))
@@ -71,14 +71,16 @@ def main():
 
         # honest halves: weights from other players only (5 folds by player)
         hh = h.reset_index(drop=True).copy()
+        # center on one pooled mean: weights differ a little by fold, and uncentered features
+        # would give each fold its own constant offset, shared by both halves of a player,
+        # which inflates split-half agreement (a test artifact, not real reliability)
+        mu = t[FEAT].mean().to_numpy()
         fold = {p: i % 5 for i, p in enumerate(np.random.default_rng(0).permutation(hh["player_id"].unique()))}
         for k in range(5):
             wk = fit(t[t["player_id"].map(fold) != k])
             m = hh["player_id"].map(fold) == k
             for x in ("a", "b"):
-                hh.loc[m, f"score_{x}"] = (hh.loc[m, [(f"{s}_score_{x}" if s else f"score_{x}") for s in FEAT]].to_numpy() - 500) @ wk
-        if not LEARN[side]:
-            hh = h.reset_index(drop=True).copy()
+                hh.loc[m, f"score_{x}"] = (hh.loc[m, [f"{c}_{x}" for c in FEAT]].to_numpy() - mu) @ wk
         new_halves.append(hh)
 
         # full-season scores
@@ -86,11 +88,11 @@ def main():
         info = json.loads((RES / f"{side}_scale_{BASE}.json").read_text())
         pts = info["points_per_sd"]
         if not LEARN[side]:
-            w = np.r_[1.0, np.zeros(len(SEC))]  # the run-value total as is
-        tot = (ppl[[(f"{s}_score" if s else "score") for s in FEAT]].to_numpy() - 500) @ w
-        # SEM: the run-value total and the sections share their errors; treat the
-        # base as carrying the total's error and sections' corrections as independent
-        var = (w[0] * ppl["score_sem"]) ** 2 + ((ppl[[f"{s}_sem" for s in SEC]].to_numpy() * w[1:]) ** 2).sum(1)
+            w = np.r_[1.0, np.zeros(len(SEC))]
+        tot = ppl[FEAT].to_numpy() @ w
+        # SEM: run-value total's error (wOBA units) plus the sections' corrections, treated as independent
+        sem_val = ppl["score_sem"] * info["sd_regular_value"] / pts
+        var = (w[0] * sem_val) ** 2 + ((ppl[[f"se_{s}" for s in SEC]].to_numpy() * w[1:]) ** 2).sum(1)
         reg = ppl["pa"] >= REGULAR
         mu, sd = tot[reg].mean(), tot[reg].std()
         z = (tot - mu) / sd
@@ -122,7 +124,9 @@ def main():
     (RES / f"section_weights_{OUT}.json").write_text(json.dumps(report, indent=1))
 
 
-FEAT = [""] + SEC  # "" -> the run-value total ("score" / "score_a"), then the six sections
+# the run-value total (expected wOBA, same units in halves and full seasons), then each
+# section's ability on the model's own scale (EB-shrunk theta, population sd = 1)
+FEAT = ["value_std_form"] + [f"th_{s}" for s in SEC]
 
 if __name__ == "__main__":
     main()

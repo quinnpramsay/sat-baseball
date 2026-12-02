@@ -132,11 +132,16 @@ def fit_2pl(y, person, item, n_person, n_item, env=None, offset=None,
             phi = float(np.mean((y - p) ** 2))
         elif family == "quasi":
             phi = float(np.mean((y - p) ** 2 / (p * (1 - p))))
-        new_sigma = np.sqrt(np.mean(th[seen] ** 2 + se[seen] ** 2))
+        # MacKay fixed point (evidence framework): sigma^2 = sum(theta^2) / gamma, with
+        # gamma = effective number of well-measured players. Same fixed point as the EM
+        # update mean(theta^2 + se^2) but converges in a few steps instead of dozens
+        # when most players are measured noisily (EM stalled at the cap before).
+        gamma = np.sum(1 - se[seen] ** 2 / sigma ** 2)
+        new_sigma = np.sqrt(np.sum(th[seen] ** 2) / max(gamma, 1.0))
         if verbose:
             print(f"  stage1 {it}: nll={res.fun:,.0f} sigma {sigma:.3f}->{new_sigma:.3f} phi {phi:.3f} "
                   f"({res.nit} it, {res.message if not res.success else 'ok'})", flush=True)
-        done = abs(new_sigma - sigma) < 0.003
+        done = abs(new_sigma - sigma) < 0.001 * max(sigma, 0.05)
         hist.append(new_sigma)
         # EM converges geometrically; Aitken's delta-squared jumps to the limit
         if not done and len(hist) >= 3 and len(hist) % 2 == 1:
@@ -150,6 +155,9 @@ def fit_2pl(y, person, item, n_person, n_item, env=None, offset=None,
         sigma = new_sigma
         if done:
             break
+    if not done:  # hit the cap: refit so theta matches the final sigma
+        x = minimize(f, x, jac=True, method="L-BFGS-B", bounds=fixed_u,
+                     options={"maxiter": maxiter, "maxcor": 20}).x
     # Stage 2: free the discriminations with sigma fixed.
     if discrim:
         res = minimize(f, x, jac=True, method="L-BFGS-B",

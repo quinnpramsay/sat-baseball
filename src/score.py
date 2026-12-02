@@ -151,7 +151,7 @@ def fit_side(pa, side, key, offsets=None):
                 off = k_off if off is None else off + k_off
         print(f"[{side}] {s}: {len(d):,} rows, {len(plab):,} players, {len(ilab)} questions", flush=True)
         f = fit_2pl(d["y"].to_numpy(), person, item, len(plab), len(ilab), env=env,
-                    offset=off, outer=10, family=key.family[s])
+                    offset=off, outer=25, family=key.family[s])
         n = np.bincount(person, minlength=len(plab))
         out[s] = dict(fit=f, persons=plab, items=ilab, env=elab, n=n)
     return out
