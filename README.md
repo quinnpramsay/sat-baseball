@@ -140,7 +140,8 @@ hitters and pitchers graded as a group, ranked by percentile among the 30 teams.
 hitters' scores weighted by PA for that team. Pitching = the rotation and the bullpen graded
 separately (each weighted by batters faced within it; starts count toward the rotation,
 relief outings toward the bullpen, openers count as starters), then averaged. Links: `?view=teams`, `?rank=barrel`,
-`?view=teams&rank=p:contact`. Pages: scores and reports (`index.html`), how the answer
+`?view=teams&rank=p:contact`, or `#teams` / `#pitchers`. `python src/build_artifact.py`
+packages the site into `results/artifact/` for the shareable Claude artifact. Pages: scores and reports (`index.html`), how the answer
 key was tested (`testing.html`) and the undervalued-players test (`undervalued.html`). It builds
 the player data into `web/data/` from your local results the first time, and again
 whenever the scores change. `./serve 8080` uses another port.

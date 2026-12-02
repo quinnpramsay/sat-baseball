@@ -556,9 +556,9 @@ async function boot() {
     for (const ts of Object.values(TEAMS)) for (const [c, x] of Object.entries(ts)) names[c] = x.name;
     $("team").innerHTML = `<option value="all">All teams</option>` + Object.entries(names).sort((a, b) => a[1].localeCompare(b[1]))
       .map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join("");
-    // deep links: ?view=teams|pitchers&rank=barrel
+    // deep links: ?view=teams|pitchers&rank=barrel, or #teams / #pitchers
     const qp = new URLSearchParams(location.search);
-    const v = { teams: "t", pitchers: "p" }[qp.get("view")];
+    const v = { teams: "t", pitchers: "p" }[qp.get("view") || location.hash.slice(1)];
     if (qp.get("rank")) state.rank = qp.get("rank");
     if (v) { state.side = v; $("t-" + v).click(); } else { setRankOptions(); refresh(false); }
   } catch (e) {
