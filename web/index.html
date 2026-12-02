@@ -96,7 +96,8 @@ td.team-name small { color: var(--muted); font-weight: 400; margin-left: 6px; }
 @media (max-width: 560px) { .hide-sm { display: none; } }
 
 .card { min-width: 0; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 20px; }
-@media (max-width: 900px) { .card { position: static; } }
+.card { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+@media (max-width: 900px) { .card { position: static; max-height: none; overflow: visible; } }
 .card h2 { font-family: var(--font-display); font-weight: 800; font-size: 28px; line-height: 1.1; margin: 0; text-wrap: balance; }
 .card .sub { margin: 4px 0 16px; font-size: 14px; color: var(--muted); }
 .total { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: baseline; padding-bottom: 14px; border-bottom: 1px dashed var(--rule); }
