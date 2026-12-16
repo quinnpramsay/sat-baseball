@@ -9,7 +9,8 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
-TAG = sys.argv[1] if len(sys.argv) > 1 else "v7_graded_weighted"
+import official as O  # noqa: E402
+TAG = sys.argv[1] if len(sys.argv) > 1 else O.TAG   # the official scores
 OUT = ROOT / "web" / "undervalued.html"
 
 d = json.loads((RES / f"poc_undervalued_{TAG}.json").read_text())
@@ -64,22 +65,27 @@ def player_table(side, under=True, n=12):
 
 
 def r2(side, k):
-    return d[side]["prediction"][k]["r2"]
+    return f'{d[side]["prediction"][k]["r2"]:.3f}'
 
 
 def gain(side):
     g = d[side]["prediction"]["aptitude adds over xwOBA + regression (R2 gain)"]
-    return f'{g["value"]:+.3f} <span class=ci>{g["lo"]:+.3f} to {g["hi"]:+.3f}</span>'
+    return f'{g["value"]:+.3f} (95% interval {g["lo"]:+.3f} to {g["hi"]:+.3f})'
 
 
 def real(side):
     lo = d[side]["prediction"]["aptitude adds over xwOBA + regression (R2 gain)"]["lo"]
-    return " (clearly above zero)" if lo > 0.0005 else " (borderline: the interval touches zero)"
+    return ", clearly above zero" if lo > 0.0005 else ", borderline: the interval touches zero"
 
 
 fc = lambda side, k: f'{d[side]["forecast_movers_mae_points_of_woba"][k]:.1f}'
 hu, ho, pu, po = grp("hitter", "undervalued", "all"), grp("hitter", "overvalued", "all"), grp("pitcher", "undervalued", "all"), grp("pitcher", "overvalued", "all")
 pbd, pwd = grp("pitcher", "undervalued", "moved to a better defense"), grp("pitcher", "undervalued", "moved to a worse defense")
+gbs = H["groundball_blind_spot"]
+# verdict on "adds beyond xwOBA + regression": real if the 95% interval of the R2 gain is above 0
+_adds = {side: d[side]["prediction"]["aptitude adds over xwOBA + regression (R2 gain)"]["lo"] > 0.0005 for side in ("hitter", "pitcher")}
+beyond_verdict, beyond_cls = {(True, True): ("Slightly", "some"), (False, True): ("Pitchers only", "some"),
+                              (True, False): ("Hitters only", "some"), (False, False): ("No", "no")}[(_adds["hitter"], _adds["pitcher"])]
 
 page = f"""<!doctype html>
 <html lang="en">
@@ -140,13 +146,13 @@ ul {{ padding-left: 20px; margin: 0; display: grid; gap: 8px; max-width: 70ch; }
 <nav class="site-nav" aria-label="Site"><a href="index.html">Scores</a><a href="testing.html">How it was tested</a><a href="undervalued.html" aria-current="page">Undervalued players</a></nav>
 <h1>Can the Score Find Undervalued Players?</h1>
 <p class="lede">A player's results (his wOBA) depend on his park, his defense and luck; his aptitude score does not. When the two disagree, which one is right about next year? Each player is flagged using one season only, then checked against the next. Players with 300+ PA or batters faced in both seasons, 2021–2026.</p>
-<p class="note">Gap = the wOBA his score implies minus the wOBA he posted, in points of wOBA (.010 = 10 points). Positive = his results understated his skill. For pitchers, “better” means less wOBA allowed.</p>
+<p class="note">Scores are the official ones: hitters graded by xwOBA, pitchers by xFIP. Gap = the wOBA his score implies minus the wOBA he posted, in points of wOBA (.010 = 10 points). Positive = his results understated his skill. For pitchers, “better” means less wOBA allowed.</p>
 
 <div class="findings">
   <div class="finding"><b class="t">Undervalued players rebound, overvalued players fall back</b><span class="verdict yes">Yes</span>
     <p>The most undervalued 20% of hitters gained {pts(hu['change'])} points of wOBA the next year (they were {pts(hu['gap'])} below their score); the most overvalued lost {pts(ho['change'])}. Pitchers: {pts(pu['change'])} and {pts(po['change'])}.</p></div>
-  <div class="finding"><b class="t">Better than what teams already have</b><span class="verdict some">Slightly</span>
-    <p>Most of that rebound is regression to the mean plus the public xwOBA “luck” gap. The score explains next-year change about as well as xwOBA alone (R² {r2('hitter','aptitude gap')} vs {r2('hitter','public xwOBA luck gap')} for hitters, {r2('pitcher','aptitude gap')} vs {r2('pitcher','public xwOBA luck gap')} for pitchers), and adds a small amount on top of both: pitchers {gain('pitcher')}{real('pitcher')}, hitters {gain('hitter')}{real('hitter')}.</p></div>
+  <div class="finding"><b class="t">Better than what teams already have</b><span class="verdict {beyond_cls}">{beyond_verdict}</span>
+    <p>Most of that rebound is regression to the mean plus the public xwOBA “luck” gap. On its own the score explains next-year change about as well as xwOBA (R² {r2('hitter','aptitude gap')} vs {r2('hitter','public xwOBA luck gap')} for hitters, {r2('pitcher','aptitude gap')} vs {r2('pitcher','public xwOBA luck gap')} for pitchers). On top of both, it adds: pitchers {gain('pitcher')}{real('pitcher')}, hitters {gain('hitter')}{real('hitter')}. The hitter score is built from xwOBA, so it mostly repeats what xwOBA already says; the pitcher score is built from xFIP, which xwOBA does not capture.</p></div>
   <div class="finding"><b class="t">Undervalued pitchers rebound most behind a better defense</b><span class="verdict yes">Yes, small sample</span>
     <p>Undervalued pitchers who moved to a better defense gained {pts(pbd['change'])} {ci(pbd).replace('<span class="ci">','(').replace('</span>',')')}; those who moved to a worse one, {pts(pwd['change'])} {ci(pwd).replace('<span class="ci">','(').replace('</span>',')')}. Only {pbd['n']} and {pwd['n']} pitchers.</p></div>
   <div class="finding"><b class="t">A better park makes undervalued players rebound more</b><span class="verdict no">Not detected</span>
@@ -180,7 +186,7 @@ ul {{ padding-left: 20px; margin: 0; display: grid; gap: 8px; max-width: 70ch; }
 <ul>
   <li><b>Moves are not random.</b> Teams choose whom to trade for and sign, so movers differ from stayers in ways this test can't see.</li>
   <li><b>Small groups.</b> The moved-to-a-better-defense result rests on {pbd['n']} pitchers; treat it as a lead, not a law.</li>
-  <li><b>One known blind spot.</b> Hitters who top lots of grounders (often fast runners) beat their scores by about 14 points of wOBA more than fly-ball hitters the next year. Speed is barely in the grading.</li>
+  <li><b>One known blind spot.</b> Hitters who hit lots of grounders (often fast runners) beat their scores by about {gbs['value'] * 1000:.0f} points of wOBA more than fly-ball hitters the next year ({gbs['lo'] * 1000:+.0f} to {gbs['hi'] * 1000:+.0f}; top vs bottom fifth by groundball rate). Speed is barely in the grading.</li>
   <li><b>Park factors</b> use all six seasons pooled per park, so one season's luck in a park doesn't leak in. Team defense uses only the season the player is flagged in.</li>
 </ul>
 </div>

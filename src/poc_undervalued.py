@@ -26,7 +26,8 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 RES, PROC = ROOT / "results", ROOT / "data" / "processed"
-TAG = sys.argv[1] if len(sys.argv) > 1 else "v7_graded_weighted"
+import official as O  # noqa: E402
+TAG = sys.argv[1] if len(sys.argv) > 1 else O.TAG   # the official scores
 MIN = 300
 rng = np.random.default_rng(7)
 
@@ -76,7 +77,7 @@ def ols(X, y):
 def main():
     pa = pd.read_parquet(PROC / "pa.parquet", columns=[
         "batter", "pitcher", "game_year", "bat_team", "fld_team", "home_team", "away_team",
-        "woba_value", "xwoba", "outcome", "lsa"])
+        "woba_value", "xwoba", "outcome", "lsa", "bb_type"])
     pf = park_factors(pa)
     out = {"tag": TAG, "park_factors": pf.round(3).to_dict()}
     lists = {}
@@ -171,6 +172,20 @@ def main():
 
         out[side] = dict(n=int(len(j)), n_moved=int(j["moved"].sum()), prediction=res,
                          groups=grp, forecast_movers_mae_points_of_woba=fc)
+        if side == "hitter":
+            # known blind spot: groundball hitters (often fast) vs fly-ball hitters, how much more
+            # they beat their score-implied wOBA the next year (top vs bottom fifth of GB rate)
+            bip = pa[pa["bb_type"].notna()]
+            gb = (bip["bb_type"] == "ground_ball").groupby([bip["batter"], bip["game_year"]]).mean()
+            j["gb"] = gb.reindex(pd.MultiIndex.from_arrays([j["player_id"], j["season"]])).to_numpy()
+            beat = j["woba_next"] - j["implied"]
+            q = j["gb"].quantile([0.2, 0.8])
+            hi, lo = beat[j["gb"] >= q[0.8]].to_numpy(), beat[j["gb"] <= q[0.2]].to_numpy()
+            bs = [hi[rng.integers(0, len(hi), len(hi))].mean() - lo[rng.integers(0, len(lo), len(lo))].mean()
+                  for _ in range(2000)]
+            out[side]["groundball_blind_spot"] = dict(value=round(float(hi.mean() - lo.mean()), 4),
+                                                      lo=round(float(np.percentile(bs, 2.5)), 4),
+                                                      hi=round(float(np.percentile(bs, 97.5)), 4), n=int(len(hi)))
         keep = ["player_id", "name", "season", "team", "team_next", "n", "score", "woba", "implied", "gap",
                 "xgap", "woba_next", "delta", "moved", "pf", "pf_next", "dfn", "dfn_new"]
         lists[side] = j.sort_values("gap", ascending=False)[keep]
