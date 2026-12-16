@@ -12,6 +12,9 @@
             the within-class detail is skill.
   re24      Run value. One section: the change in run expectancy over the 24
             base-out states plus runs scored, summed over the PA.
+  xwoba     xwOBA OUTCOME (v9, official). One section: each PA's xwOBA (strikeout 0,
+            walk / HBP its wOBA value, batted ball Statcast's xwOBA). One question, one
+            answer, no levels.
 
 Every key returns, per section, which PAs answer it and the answer (0/1, a
 fraction, or runs), and a `value` function that turns section predictions into
@@ -176,6 +179,49 @@ def _re24_value(pa):
     return lambda P: P["re24"]
 
 
+# ---------- xwOBA outcome (v9, official): ONE section, each PA's xwOBA ----------
+def _xwoba_rows(pa, s):
+    """Every PA answers one question: how good was its xwOBA? Strikeout ~0, walk / HBP its
+    wOBA value, ball in play Statcast's xwOBA (EV + launch angle). Batted balls with no
+    tracking cannot be graded and are left out."""
+    m = ~(pa["outcome"].isin(BBE) & pa["lsa"].isna())
+    return m, (pa["xwoba"].clip(0, XW_MAX) / XW_MAX)
+
+
+def _xwoba_value(pa):
+    return lambda P: XW_MAX * P["xwoba"]
+
+
+# ---------- xFIP (v10, official for PITCHERS): ONE section, each PA's xFIP weight ----------
+# xFIP = (13 * FB * lgHR/FB + 3 * (BB + HBP) - 2 * K) / IP + constant. Per plate appearance:
+# strikeout -2, walk / HBP +3, fly ball 13 * lgHR/FB (expected home runs, whatever happened),
+# any other ball in play 0. Fly balls = Statcast fly balls + popups + any home run (FanGraphs
+# counts infield flies and essentially every homer as fly balls). lgHR/FB = MLB, by season
+# (data/processed/pa.parquet), also used for Triple-A so a fly ball is worth the same at every
+# level. Answers enter the model as (weight + 2) / 5, in [0, 1].
+LG_HR_FB = {2021: 0.1485, 2022: 0.1265, 2023: 0.1411, 2024: 0.1296, 2025: 0.1326, 2026: 0.1297}
+XFIP_LO, XFIP_SPAN = -2.0, 5.0
+BF_PER_IP = 4.196        # MLB plate appearances per half-inning in pa.parquet (graded PAs)
+C_FIP = 3.15             # FanGraphs FIP constant, ~2021-2025 average (puts xFIP on the ERA scale)
+
+
+def xfip_weight(pa):
+    fb = pa["bb_type"].isin(["fly_ball", "popup"]) | (pa["outcome"] == "HR")
+    hrfb = pa["game_year"].map(LG_HR_FB).astype(float)
+    return np.select([pa["outcome"] == "K", pa["outcome"] == "BB", fb],
+                     [-2.0, 3.0, 13.0 * hrfb], 0.0)
+
+
+def _xfip_rows(pa, s):
+    m = ~(pa["outcome"].isin(BBE) & pa["bb_type"].isna())
+    return m, pd.Series((xfip_weight(pa) - XFIP_LO) / XFIP_SPAN, index=pa.index)
+
+
+def _xfip_value(pa):
+    """Expected xFIP weight per batter faced (x BF_PER_IP + C_FIP = xFIP on the ERA scale)."""
+    return lambda P: XFIP_LO + XFIP_SPAN * P["xfip"]
+
+
 KEYS = {
     "true": Key("true", ["contact", "eye", "power", "hitting", "gap"],
                 {"contact": -1, "eye": 1, "power": 1, "hitting": 1, "gap": 1},
@@ -198,8 +244,13 @@ KEYS = {
                   "flare": "logit", "within": "quasi"},
                  {"contact", "eye"}, set(), _graded_rows, _graded_value,
                  "Graded Contact", offset=_graded_offset, raw_eta={"within"}),
+    "xfip": Key("xfip", ["xfip"], {"xfip": 1}, {"xfip": "quasi"},
+                {"xfip"}, set(), _xfip_rows, _xfip_value, "xFIP"),
+    "xwoba": Key("xwoba", ["xwoba"], {"xwoba": 1}, {"xwoba": "quasi"},
+                 {"xwoba"}, set(), _xwoba_rows, _xwoba_value, "xwOBA outcome"),
     "re24": Key("re24", ["re24"], {"re24": 1}, {"re24": "gauss"},
                 {"re24"}, {"re24"}, _re24_rows, _re24_value, "RE24 run value"),
 }
 TAG = {"true": "v1_true_outcomes", "contact": "v2_contact_quality",
-       "expected": "v3_expected_outcomes", "re24": "v4_re24", "graded": "v5_graded_contact"}
+       "expected": "v3_expected_outcomes", "re24": "v4_re24", "graded": "v5_graded_contact",
+       "xwoba": "v9_xwoba", "xfip": "v10_xfip"}

@@ -1,4 +1,8 @@
-"""Player bios (height, handedness, position) from the MLB Stats API, one call per season."""
+"""Player bios (height, handedness, position) from the MLB Stats API, one call per season.
+
+Usage: python src/players.py 2021 2026            MLB -> data/raw/players.parquet
+       python src/players.py 2021 2026 --minors   Triple-A + Single-A -> data/raw/players_minors.parquet
+"""
 import json
 import sys
 import urllib.request
@@ -6,7 +10,8 @@ from pathlib import Path
 
 import pandas as pd
 
-OUT = Path(__file__).resolve().parents[1] / "data" / "raw" / "players.parquet"
+RAW = Path(__file__).resolve().parents[1] / "data" / "raw"
+SPORTS = {"mlb": [1], "minors": [11, 14]}  # 11 = Triple-A, 14 = Single-A
 
 
 def height_in(h: str):
@@ -18,10 +23,10 @@ def height_in(h: str):
         return None
 
 
-def main(y0: int, y1: int) -> None:
+def main(y0: int, y1: int, which: str = "mlb") -> None:
     rows = []
-    for year in range(y0, y1 + 1):
-        url = f"https://statsapi.mlb.com/api/v1/sports/1/players?season={year}"
+    for year, sport in ((y, s) for y in range(y0, y1 + 1) for s in SPORTS[which]):
+        url = f"https://statsapi.mlb.com/api/v1/sports/{sport}/players?season={year}"
         with urllib.request.urlopen(url, timeout=60) as r:
             people = json.load(r)["people"]
         for p in people:
@@ -36,9 +41,10 @@ def main(y0: int, y1: int) -> None:
                 "position": p.get("primaryPosition", {}).get("abbreviation"),
                 "birth_date": p.get("birthDate"),
             })
-        print(year, len(people))
-    pd.DataFrame(rows).to_parquet(OUT, index=False)
+        print(year, sport, len(people))
+    out = RAW / ("players.parquet" if which == "mlb" else "players_minors.parquet")
+    pd.DataFrame(rows).drop_duplicates(["season", "player_id"]).to_parquet(out, index=False)
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]), int(sys.argv[2]))
+    main(int(sys.argv[1]), int(sys.argv[2]), "minors" if "--minors" in sys.argv else "mlb")

@@ -22,6 +22,171 @@ TAGS = {"true": "v1_true_outcomes", "contact": "v2_contact_quality", "expected":
         "weighted": "v7_graded_weighted"}
 
 comp = pd.read_csv(RES / "comparison.csv")
+
+
+def minors_section():
+    """Minor-league link: posterior-predictive tests from validate_minors.py (if run)."""
+    import json
+    f = RES / "validation_minors.json"
+    if not f.exists():
+        return ""
+    V = pd.DataFrame(json.loads(f.read_text()))
+    official = "rule"
+    pri = {"rule": "Official rule: no pull at 100+, MLB average below", "mlb": "Pulled toward the MLB average, everyone",
+           "level_age": "Pulled toward level and age, everyone", "flat": "No pull, everyone"}
+
+    def get(side, group):
+        r = V[(V["side"] == side) & (V["group"] == group)]
+        return None if r.empty else r.iloc[0]
+
+    def pts(x):
+        return "" if x is None or pd.isna(x) else f"{x:+.0f}".replace("-", "−")
+
+    def oe(x):
+        return "" if x is None or pd.isna(x) else f"{x:.2f}"
+
+    def r3(x):
+        return "" if x is None or pd.isna(x) else f"{x:.2f}"
+
+    def row(label, g, cls=""):
+        h, p = get("hitter", g), get("pitcher", g)
+        cells = []
+        for r in (h, p):
+            if r is None:
+                cells += ["<td></td>"] * 4
+                continue
+            cells += [f'<td class="num">{int(r["players"]):,}</td>', f'<td class="num">{pts(r["gap_in_points"])}</td>',
+                      f'<td class="num">{oe(r.get("xwoba_obs_over_exp", r.get("xfip_obs_over_exp")))}</td>', f'<td class="num">{r3(r.get("player_r_pred_actual"))}</td>']
+        return f'<tr{cls}><th scope="row">{label}</th>{"".join(cells)}</tr>'
+
+    head = ('<thead><tr><th></th><th class="num" colspan="4">Hitters</th><th class="num" colspan="4">Pitchers</th></tr>'
+            '<tr><th>Score used</th>' + ('<th class="num">Players</th><th class="num">Gap (pts)</th><th class="num">Answers obs/exp</th>'
+                                         '<th class="num">r</th>') * 2 + '</tr></thead>')
+    lab = lambda p: pri[p]
+    t1 = [row(lab(p), f"held-out bridge players, bridged score, prior={p}",
+              ' class="best"' if p == official else "") for p in pri]
+    t1.append(row("Naive: minor-league PAs treated as MLB", "held-out bridge players, naive score (no bridge)"))
+    t1.append(row("Their own MLB score (in-sample, a ceiling)", "same players, their own MLB score (in-sample)", ' class="base"'))
+    t2 = [row(lab(p), f"call-ups who earn 150+ next season, prior={p}", ' class="best"' if p == official else "")
+          for p in pri]
+    t2.append(row("MLB part-timers (under 150) who earn 150+ next season", "baseline: MLB part-timers (<150) who earn 150+ next season", ' class="base"'))
+    t2b = [row(lab(p), f"call-ups: minors-only season -> next MLB season, prior={p}", ' class="best"' if p == official else "")
+           for p in pri]
+    t2b.append(row("Naive: minor-league PAs treated as MLB", "call-ups, naive score (no bridge)"))
+    t2b.append(row("MLB part-timers' MLB score, next season", "baseline: MLB part-timers' MLB score -> next MLB season", ' class="base"'))
+
+    secs_of = {"hitter": ["xwoba"], "pitcher": ["xfip"]}   # each test's one section (official.KEY_NAME)
+    sh = []
+    for side in ("hitter", "pitcher"):
+        for p in pri:
+            r = get(side, f"minors split-half (all players), prior={p}")
+            if r is None:
+                continue
+            ll = sum(r[f"{s}_logloss"] for s in secs_of[side])
+            sh.append((side, p, r, ll))
+    best_ll = {side: min(x[3] for x in sh if x[0] == side) for side in ("hitter", "pitcher")} if sh else {}
+    t3 = []
+    for side, p, r, ll in sh:
+        t3.append(f'<tr{" class=\"best\"" if p == official else ""}><th scope="row">{side.title()}s · {pri[p]}</th>'
+                  + "".join(f'<td class="num">{oe(r[f"{s}_obs_over_exp"])}</td>' for s in secs_of[side])
+                  + f'<td class="num">{1000 * (ll - best_ll[side]):+.1f}</td></tr>'.replace("+0.0", "0.0"))
+    caption = {"hitter": "", "pitcher": ""}
+    tb = lambda rows: f'<div class="tablebox"><table>{head}<tbody>{"".join(rows)}</tbody></table></div>'
+    return f"""
+<section id="minors">
+  <h2>Minor leagues: does a Triple-A 450 mean an MLB 450?</h2>
+  <p>Minor leaguers are put on the MLB scale through bridge players, who play in both in the same season (see <a href="index.html#minor-leagues">how</a>). Each test below takes a player's minor-league score, predicts what he should do on the MLB test he actually took (the real MLB questions, parks and situations), and compares the prediction with what happened. <b>Gap</b> = actual minus predicted xwOBA per PA, in scale points: positive means the players did better in MLB than their score said, so the score was too low. <b>Answers obs/exp</b> = answers that happened (xwOBA, or xFIP weight) over answers predicted. <b>r</b> = correlation of predicted and actual MLB xwOBA, players with 50+ MLB PA.</p>
+  <p>Triple-A scores follow the MLB rule (see <a href="#no-pull">the scoring rule</a>): from 100 PA or batters faced, the player's own results with no pull; under 100, pulled toward the MLB average. Every test also shows three alternatives: everyone pulled toward the MLB average, everyone pulled toward players of the same level and age, and no pull for anyone. Every score uses the official answer keys (xwOBA outcome for hitters, xFIP for pitchers).</p>
+  <h3 style="font-family:var(--font-display);font-size:17px;margin:18px 0 6px">1. Held-out bridge players, same season</h3>
+  <p>Bridge players (20+ PA in MLB and in the minors) split into five groups. For each group the link was rebuilt without that group's MLB data, the group was scored from its minor-league plate appearances only, and those scores predicted its MLB plate appearances.</p>
+  {tb(t1)}
+  <h3 style="font-family:var(--font-display);font-size:17px;margin:18px 0 6px">2. Call-ups, next season</h3>
+  <p>A minors-only season predicts the player's MLB plate appearances the next season. Teams choose whom to call up and whom to keep up, using more than one season of information, so the fair comparison is MLB players picked the same way: part-timers who earned a bigger role the next year.</p>
+  {tb(t2)}
+  <p class="muted">All call-ups, including those who got only a few plate appearances:</p>
+  {tb(t2b)}
+  <h3 style="font-family:var(--font-display);font-size:17px;margin:18px 0 6px">3. Every minor leaguer: one half of his games predicts the other</h3>
+  <p>The tests above only see players who reached MLB. This one covers everyone: a score from odd-numbered games predicts even-numbered games at the same level, and back. Observed over expected events (1.00 is perfect) and log-loss against the best prior (0 is best).</p>
+  <div class="tablebox"><table><thead><tr><th>Prior</th><th class="num">Answers obs/exp</th><th class="num">Log-loss vs best (×1000)</th></tr></thead><tbody>{"".join(t3)}</tbody></table></div>
+  <h3 style="font-family:var(--font-display);font-size:17px;margin:18px 0 6px">What it shows</h3>
+  <ul>
+    <li><b>The bridge works.</b> With no pull for anyone, held-out bridge players land {pts(get("hitter", "held-out bridge players, bridged score, prior=flat")["gap_in_points"])} (hitters) and {pts(get("pitcher", "held-out bridge players, bridged score, prior=flat")["gap_in_points"])} (pitchers) points from what they did in MLB. Without the bridge (minor-league plate appearances treated as MLB ones) the gap is {pts(get("hitter", "held-out bridge players, naive score (no bridge)")["gap_in_points"])} and {pts(get("pitcher", "held-out bridge players, naive score (no bridge)")["gap_in_points"])}.</li>
+    <li><b>The official rule</b> misses held-out bridge players by {pts(get("hitter", "held-out bridge players, bridged score, prior=rule")["gap_in_points"])} (hitters) and {pts(get("pitcher", "held-out bridge players, bridged score, prior=rule")["gap_in_points"])} (pitchers). Their own MLB scores, predicting the very plate appearances they came from, miss by {pts(get("hitter", "same players, their own MLB score (in-sample)")["gap_in_points"])} and {pts(get("pitcher", "same players, their own MLB score (in-sample)")["gap_in_points"])}. So a Triple-A score reads these players about as well as their MLB score does, and the shared offset does not come from the bridge. Pulling everyone toward the level-and-age average fits the typical minor leaguer best within the minors (test 3) but reads low for anyone good enough to reach MLB: teams promote players on information one season of data doesn't have.</li>
+    <li><b>Call-ups beat their scores</b>: those who earn 150+ the next season by {pts(get("hitter", "call-ups who earn 150+ next season, prior=rule")["gap_in_points"])} (hitters) and {pts(get("pitcher", "call-ups who earn 150+ next season, prior=rule")["gap_in_points"])} (pitchers), against {pts(get("hitter", "baseline: MLB part-timers (<150) who earn 150+ next season")["gap_in_points"])} and {pts(get("pitcher", "baseline: MLB part-timers (<150) who earn 150+ next season")["gap_in_points"])} for MLB part-timers picked the same way. Young players improve, and teams pick them on more than one season. The extra gap over the baseline (both tests, about 15–20 points) is a sign that a single Triple-A season undersells the players who stick.</li>
+    <li><b>2022 is partial.</b> Only the Pacific Coast League parks and Charlotte tracked batted balls in 2022; games elsewhere have no exit velocity or launch angle and are left out. Double-A, High-A and Single-A are not scored: Double-A and High-A have no public tracking, and the Florida State League (the one tracked Single-A league) would be linked across that gap by very few bridge players.</li>
+  </ul>
+</section>
+"""
+
+
+def no_pull_section():
+    """The answer keys and the scoring rule: v7 -> v8 -> v9 -> v10 (no_pull.py)."""
+    import json
+    f = RES / "no_pull_tests.json"
+    if not f.exists():
+        return ""
+    T = json.loads(f.read_text())
+    T8 = json.loads((RES / "no_pull_tests_v8.json").read_text())
+    T9 = json.loads((RES / "no_pull_tests_v9.json").read_text())
+    OFF = json.loads((RES / "official_v10_official.json").read_text())
+    names = {"contact": "Strikeouts", "eye": "Walks / HBP", "barrel": "Barrels", "solid": "Solid contact",
+             "flare": "Flares", "within": "Within-grade edge"}
+    st = T8["section_test"]
+    cell = lambda r: (f'<td class="num">{r["gain_x1e4"]:+.1f}</td><td>{"kept" if r["keep"] else "dropped"}</td>').replace("-", "−")
+    t1 = "".join(f'<tr><th scope="row">{names[s]} (v8)</th>{cell(st["hitter"]["sections"][s])}{cell(st["pitcher"]["sections"][s])}</tr>'
+                 for s in names)
+    x9, x10 = T9["section_test"], T["section_test"]
+    c9 = lambda side: cell(x9[side]["sections"]["xwoba"]).replace("dropped", "fails")
+    t1 += f'<tr><th scope="row">xwOBA outcome (v9, both tests)</th>{c9("hitter")}{c9("pitcher")}</tr>'
+    t1 += (f'<tr class="best"><th scope="row">v10: xwOBA (hitters), xFIP (pitchers)</th>'
+           f'{cell(x10["hitter"]["sections"]["xwoba"])}{cell(x10["pitcher"]["sections"]["xfip"])}</tr>')
+    sp = T["spread"]
+    V = ("v7", "v8", "v9", "v10")
+    t2 = ""
+    for band in sp["hitter"]:
+        c = []
+        for side in ("hitter", "pitcher"):
+            a = sp[side][band]
+            c += [f'<td class="num">{a["sd_" + v]:.0f}</td>' for v in V]
+        t2 += f'<tr><th scope="row">{band.replace("-", "–").rstrip("–") + ("+" if band.endswith("-") else "")}</th>{"".join(c)}</tr>'
+    ns = {(r["side"], r["group"]): r for r in T["next_season"]}
+    labs = {side: [r["group"] for r in T["next_season"] if r["side"] == side] for side in ("hitter", "pitcher")}
+    t3 = {}
+    for side in ("hitter", "pitcher"):
+        rows = ""
+        for lab in labs[side]:
+            r = ns[(side, lab)]
+            rows += (f'<tr{" class=\"best\"" if "official" in lab else ""}><th scope="row">{lab}</th>'
+                     + "".join(f'<td class="num">{abs(r[k]):.3f}</td>' for k in ("score_r_next_woba", "score_r_next_xwoba", "score_r_next_xfip"))
+                     + "</tr>")
+        t3[side] = rows
+    w = T["weights"]
+    off = {side: ns[(side, labs[side][-1])] for side in ("hitter", "pitcher")}
+    sh = lambda side: ", ".join(f"{v} {w[side][k]:.3f}" for v, k in (("v7", "split_half_r_v7"), ("v8", "split_half_r_v8"),
+                                                                      ("v9", "split_half_r_v9"), ("v10", "split_half_r")) if w[side].get(k) is not None)
+    head3 = '<thead><tr><th>Version</th><th class="num">wOBA</th><th class="num">xwOBA</th><th class="num">xFIP</th></tr></thead>'
+    return f"""
+<section id="no-pull">
+  <h2>The answer keys and the scoring rule: v7 to v10</h2>
+  <p><b>v10 (official)</b> grades each plate appearance with one number. Hitters: its xwOBA (strikeout 0, walk or HBP its wOBA value, ball in play Statcast's xwOBA). Pitchers: its xFIP weight (strikeout −2, walk or HBP +3, fly ball 13 × league HR/FB, other balls in play 0). One Rasch model per test; the score is the expected answer per plate appearance on the standard test. A complete test (100+ PA or batters faced) is scored from the player's own answers with no pull toward the average; under 100 the pull stays and the site shows the score in grey. <b>v9</b> graded pitchers by xwOBA allowed too. <b>v8</b> was the no-pull rule on Graded Contact's six sections. <b>v7</b> was Graded Contact, every score pulled.</p>
+  <h3 style="font-family:var(--font-display);font-size:17px;margin:18px 0 6px">Can a player's own results measure it?</h3>
+  <p>With no pull, a section has to be measurable from the player's own answers. The test, the same for hitters and pitchers: his own unpulled result in one season predicts his next season's answers on that section, and so does "league average". Below: improvement in log loss over league average, ×10,000 (positive = his own result is informative). Pitchers' xwOBA allowed failed it (the contact a pitcher allows is mostly luck); xFIP, which keeps strikeouts, walks and fly-ball rate and drops what happens to the contact, passes.</p>
+  <div class="tablebox"><table><thead><tr><th>Section</th><th class="num">Hitters</th><th></th><th class="num">Pitchers</th><th></th></tr></thead><tbody>{t1}</tbody></table></div>
+  <h3 style="font-family:var(--font-display);font-size:17px;margin:18px 0 6px">Spread of scores (standard deviation, points)</h3>
+  <div class="tablebox"><table><thead><tr><th></th><th class="num" colspan="4">Hitters</th><th class="num" colspan="4">Pitchers</th></tr>
+  <tr><th>PA / batters faced</th>{''.join(f'<th class="num">{v}</th>' for v in V) * 2}</tr></thead><tbody>{t2}</tbody></table></div>
+  <h3 style="font-family:var(--font-display);font-size:17px;margin:18px 0 6px">Predicting the next season</h3>
+  <p>Complete tests in one season, the same player's next MLB season (100+ both years): correlation of the total score with next season's actual wOBA, xwOBA and xFIP (size of the correlation; for pitchers it is negative, for xFIP of hitters it is the xFIP they produced). v10 is the same as v9 for hitters.</p>
+  <h4>Hitters</h4>
+  <div class="tablebox"><table>{head3}<tbody>{t3["hitter"]}</tbody></table></div>
+  <h4>Pitchers</h4>
+  <div class="tablebox"><table>{head3}<tbody>{t3["pitcher"]}</tbody></table></div>
+  <p>For pitchers, v10 is the best predictor of next season's xFIP ({abs(off["pitcher"]["score_r_next_xfip"]):.3f}, against {abs(ns[("pitcher", labs["pitcher"][0])]["score_r_next_xfip"]):.3f} for v7) and the weakest of next season's actual wOBA allowed ({abs(off["pitcher"]["score_r_next_woba"]):.3f}, against {abs(ns[("pitcher", labs["pitcher"][0])]["score_r_next_woba"]):.3f} for v7): xFIP leaves out the contact a pitcher allows, which is noisy but not all luck.</p>
+  <p>Odd vs even games, total score: hitters {sh("hitter")}; pitchers {sh("pitcher")} (halves scored without the pull, both halves 100+).</p>
+  <p>v10's own posterior-predictive check (its abilities predicting next season's answers per PA): gap {off["hitter"]["gap_in_points"]:+.0f} points for hitters and {off["pitcher"]["gap_in_points"]:+.0f} for pitchers, r {off["hitter"]["player_r_pred_actual"]:.3f} and {off["pitcher"]["player_r_pred_actual"]:.3f}. The scale: 500 = average regular, {OFF["hitter"]["points_per_sd"]:.0f} points per regular standard deviation for hitters and {OFF["pitcher"]["points_per_sd"]:.0f} for pitchers.</p>
+</section>
+"""
+
 diffs = pd.read_csv(RES / "comparison_diffs.csv")
 
 
@@ -265,6 +430,9 @@ ul {{ padding-left: 20px; margin: 0; display: grid; gap: 8px; max-width: 70ch; }
     <p class="muted">Odd vs even games, stepped up to a full season.</p>
   </div>
 </section>
+
+{no_pull_section()}
+{minors_section()}
 
 <section>
   <h2>Caveats</h2>

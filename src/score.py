@@ -49,6 +49,12 @@ ROW_COLS = ["batter", "pitcher", "game_year", "h_item", "p_item", "season", "bas
 
 REGULAR = 300        # PA / BF that defines an "average regular" (scale anchor)
 COMPLETE = 100       # below this the test is flagged incomplete
+# Scoring rule (no_pull.py): a complete test is scored from the player's own answers, with no
+# pull toward the average. "No pull" = a prior NO_PULL_SD population sds wide, centred on the
+# average; it only matters when a player has no successes at all on a section (e.g. zero
+# barrels), where his answers alone would put him at minus infinity. Incomplete tests keep
+# the population prior (the pull) and are shown in grey on the site.
+NO_PULL_SD = 10.0
 SCALE_MID = 500
 EDGE = 25            # most extreme player-season (all years) lands this far inside 0/1000
 SCALE_SD = None      # points per regular-SD; None = fit to the data (then frozen in README)
@@ -69,7 +75,7 @@ def build_pa() -> pd.DataFrame:
     cols = ["game_pk", "game_year", "batter", "pitcher", "stand", "p_throws", "home_team",
             "away_team", "inning_topbot", "events", "on_1b", "on_2b", "on_3b",
             "outs_when_up", "fielder_2", "n_thruorder_pitcher", "woba_value", "at_bat_number",
-            "launch_speed_angle", "estimated_woba_using_speedangle", "delta_run_exp"]
+            "launch_speed_angle", "estimated_woba_using_speedangle", "delta_run_exp", "bb_type"]
     p = pd.read_parquet(PROC / "pitches.parquet", columns=cols)
     # RE24 of the PA = run-expectancy change over all its pitches (+ runs scored)
     re24 = p.groupby(["game_pk", "at_bat_number"])["delta_run_exp"].sum().rename("re24")
@@ -306,6 +312,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--key", default="graded", choices=list(KEYS))
     ap.add_argument("--rebuild-pa", action="store_true")
+    ap.add_argument("--side", choices=["both", "hitter", "pitcher"], default="both",
+                    help="fit one test only (needs a key with no defense sections for pitcher)")
     args = ap.parse_args()
     key, tag = KEYS[args.key], TAG[args.key]
     RES.mkdir(exist_ok=True)
@@ -314,9 +322,14 @@ def main() -> None:
         pa.to_parquet(PROC / "pa.parquet", index=False)
     pa = pd.read_parquet(PROC / "pa.parquet")
 
-    hit, pit = fit_all(pa, key)
+    if args.side == "both":
+        hit, pit = fit_all(pa, key)
+        todo = (("hitter", hit), ("pitcher", pit))
+    else:
+        assert args.side == "hitter" or not key.defense_sections
+        todo = ((args.side, fit_side(pa, args.side, key)),)
     out = {}
-    for side, fits in (("hitter", hit), ("pitcher", pit)):
+    for side, fits in todo:
         ppl, info = score_side(pa, side, fits, key)
         ppl.to_csv(RES / f"{side}s_{tag}.csv", index=False)
         print(side, info)

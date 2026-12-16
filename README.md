@@ -2,7 +2,8 @@
 
 **Live site: https://quinnpramsay.github.io/sat-baseball/**
 
-An SAT-style rating for every MLB hitter and pitcher, 2021–2026, on a 0–1000 scale.
+An SAT-style rating for every MLB hitter and pitcher, 2021–2026, on a 0–1000 scale, plus
+Triple-A players on the same scale, linked through bridge players.
 
 The SAT doesn't count right answers. It uses **item response theory (IRT)**: every
 question has a measured difficulty, and your score is the ability that best explains
@@ -14,8 +15,8 @@ comparable scores. This project applies the same idea to baseball:
 | Test-taker | Hitter (or pitcher) |
 | Question | A plate appearance against a pitcher **archetype** (or, for pitchers, a hitter archetype), not one specific opponent |
 | Different test forms | Different schedules, parks, teams and situations |
-| Answer key | **Graded Contact** (below) |
-| Section scores | Contact, eye, barrels, solid contact, flares, within-grade edge |
+| Answer key | Hitters: **the xwOBA outcome**, each PA's xwOBA. Pitchers: **xFIP**, each PA's xFIP weight (below) |
+| Sections | One: the answer is a single number, no levels |
 | Score range | Score ± one standard error |
 
 ## How it works
@@ -25,19 +26,57 @@ comparable scores. This project applies the same idea to baseball:
    angle, pitch mix, and fastball / breaking ball / offspeed velocity, spin and
    movement. Hitter-seasons are clustered into 26 archetypes on chase and zone-swing
    rate, whiff rate, exit velocity, launch angle, ground-ball and pull rate.
-2. **Answer key: Graded Contact.** The same rules for hitters and pitchers, six
-   sections per plate appearance (see the next section).
+2. **Answer keys.** One number per plate appearance. Hitters, the xwOBA outcome:
+   strikeout 0, walk / HBP its wOBA value (0.70), ball in play Statcast's xwOBA.
+   Pitchers, xFIP: strikeout −2, walk / HBP +3, fly ball 13 × league HR/FB, other
+   balls in play 0. Same model, questions, controls and no-pull rule for both.
 3. **Model.** A Rasch model per section, fit by penalized likelihood with an
    empirical-Bayes ability prior. Controls are estimated and then set to neutral:
    season, the 24 base-out states, times through the order, park, opposing team,
    catcher and umpire. RHP and LHP tests are linked through switch-hitter archetypes.
 4. **Total score.** Expected wOBA on one standard test form (the league-wide
    archetype mix) in a neutral environment, scaled so an average regular
-   (300+ PA/BF) is 500 and the most extreme player-season lands 25 points inside the
-   scale. That works out to about 92 points per standard deviation for hitters and
+   (300+ PA/BF) is 500: about 93 points per standard deviation for hitters and
    96 for pitchers.
+5. **Scoring rule.** No pull toward the average once a test is complete (100+ PA/BF).
+   Under 100 the score keeps the pull and the site shows it in grey. See below.
 
-## Graded Contact
+## The answer keys (v10, official): xwOBA for hitters, xFIP for pitchers
+
+Every plate appearance answers one question, with one number:
+
+* **Hitters: the xwOBA outcome** (`answer_keys.py` key `xwoba`). Strikeout 0, walk or HBP its
+  wOBA value, ball in play Statcast's expected wOBA from exit velocity and launch angle
+  (untracked batted balls, 0.35%, left out). Enters the model as a fraction of 2.1.
+* **Pitchers: xFIP** (key `xfip`). The plate appearance's share of
+  13·FB·lgHR/FB + 3·(BB+HBP) − 2·K: strikeout −2, walk or HBP +3, fly ball 13 × MLB HR/FB for
+  the season (fly balls = Statcast fly balls + popups + any home run; HR/FB 12.7–14.9%), grounder
+  or liner 0. Enters the model as (weight + 2) / 5. The same values grade Triple-A.
+
+One quasi-binomial Rasch model per test (`score.py --key xwoba`, `score.py --key xfip --side
+pitcher`), same archetype questions and environment controls. The total is the expected answer
+per plate appearance on the standard test, on the 0–1000 scale; complete tests are re-scored
+with no pull (`src/no_pull.py`, `src/official.py`). The site also shows each score as the stat:
+xwOBA, or xFIP = 4.196 BF per inning × weight per BF + 3.15 (FanGraphs constant), so the
+average comes out at 4.12.
+
+Why xFIP for pitchers: v9 graded pitchers by xwOBA allowed, and it failed the
+measurability test (a pitcher's own unpulled xwOBA allowed predicted his next season worse
+than league average; log-loss change −1.8 × 10⁻⁴). xFIP passes (+2.0).
+
+| Complete tests → next MLB season, r of score with next… | wOBA | xwOBA | xFIP |
+|---|---|---|---|
+| Hitters, v7 (Graded Contact, pulled) | .489 | .623 | |
+| Hitters, **v10 (xwOBA outcome)** | **.480** | **.611** | |
+| Pitchers, v7 | .363 | .413 | .422 |
+| Pitchers, v9 (xwOBA allowed) | .295 | .342 | .320 |
+| Pitchers, **v10 (xFIP)** | **.281** | **.336** | **.491** |
+
+Odd vs even games: hitters .555; pitchers .531 (v9 .339, v8 .568, v7 .563). For pitchers, v10
+best predicts next season's xFIP and is weakest on next season's actual wOBA allowed: xFIP leaves
+out contact quality, which is noisy but not all luck.
+
+## Graded Contact (v5–v8, the previous answer key)
 
 Most stats grade a plate appearance by its result. Once the ball is in play, the
 result depends heavily on fielders, the park and luck. Graded Contact grades the
@@ -61,25 +100,37 @@ grade is worth its league-average xwOBA shifted by the player's within-grade edg
 | Predicts next season (avg r with wOBA, xwOBA, RE24/PA) | 0.605 | 0.459 |
 | Tracks home-park run level (r, want ≈ 0) | −0.020 | 0.046 |
 
-### Optimal section weights
+### No pull once the test is complete (v8, on Graded Contact)
 
-The total starts from each section's run value and then learns how much each section
-counts (`src/section_weights.py`): one half of a player's games (odd/even) is used to
-predict his actual wOBA in the other half. Same method for hitters and pitchers, each
-with its own fitted weights. Effective share of the total:
+The Rasch fit pulls every player toward the average, more for small samples. The official
+rule (`src/no_pull.py`, applied by `src/official.py`): a complete test (100+ PA or batters
+faced) is re-scored from the player's own answers, with questions and environment held at
+their calibrated values and no pull. Incomplete tests keep the pull and are shown in grey.
+
+Removing the pull from all six sections does not work: for pitchers the contact sections
+are mostly luck, and unpulled they pin many pitchers at 0 or 1000. So a section counts only
+if a player's own unpulled result in one season predicts his next season's answers on that
+section better than "league average" does (log loss, same rule for both sides; ×10⁴):
 
 | Section | Hitters | Pitchers |
 |---|---|---|
-| Strikeouts | 28% | 51% |
-| Walks / HBP | 15% | 14% |
-| Barrels | 32% | 15% |
-| Solid contact | 9% | 8% |
-| Flares / weak contact | 3% | 9% |
-| Within-grade edge | 13% | 4% |
+| Strikeouts | +75.5 kept | +19.8 kept |
+| Walks / HBP | +27.0 kept | +7.8 kept |
+| Barrels | +74.9 kept | −16.3 dropped |
+| Solid contact | −6.7 dropped | −19.4 dropped |
+| Flares | −17.0 dropped | −19.4 dropped |
+| Within-grade edge | −0.1 dropped | −1.2 dropped |
 
-Against the run-value total alone: reliability +0.032 / +0.045 (hitters / pitchers),
-next-season stability +0.032 / +0.045, next-season prediction +0.000 / +0.015 (CI
-+0.001 to +0.029). Official scores: reliability 0.798 / 0.748, stability 0.731 / 0.607.
+Dropped sections count as average for everyone, so pitchers are scored on strikeouts and
+walks. The kept sections' weights are learned as before (`src/section_weights.py` method:
+one half of a player's games predicts his actual wOBA in the other half, halves scored
+without the pull). Effective share of the total: hitters strikeouts 33%, walks 20%, barrels
+47%; pitchers strikeouts 78%, walks 22%.
+
+The cost of no pull, complete tests predicting the next MLB season (correlation of total
+score with next-season wOBA): hitters 0.489 (v7, pulled) → 0.459 (v8); pitchers 0.363 →
+0.339. Odd/even reliability: hitters 0.641 → 0.597, pitchers 0.563 → 0.568. v7 (six
+sections, pulled) is kept in `results/` for comparison.
 
 ## How Graded Contact was chosen
 
@@ -121,6 +172,47 @@ quality for pitchers (reliability −0.014, CI −0.028 to −0.002; prediction 
 0.038) and on pitcher stability (+0.072, CI 0.036 to 0.108). RE24 is worst. Every
 version is park-neutral (|r| ≤ 0.06), against 0.17 to 0.33 for raw wOBA.
 
+## Minor leagues
+
+Triple-A players take the same test: the same archetype questions, the same Graded Contact
+key, the same 0–1000 scale and scoring rule. Every Triple-A game from 2023 is included; in
+2022 only the Pacific Coast League parks and Charlotte tracked batted balls, so the other 2022
+games (no exit velocity or launch angle) are left out. Baseball Savant tracks no other level
+except the Single-A Florida State League; with Double-A and High-A untracked, Single-A would
+be linked across a gap by very few bridge players, so it is not scored.
+
+Minor-league questions are easier (a Triple-A pitcher is not as tough as an MLB pitcher of the
+same archetype) and the environment differs (ball, parks, automated strike zone). Both are
+measured through **bridge players**, the journeymen who play in MLB and Triple-A in the same
+season (`src/minors.py`, engine `src/irt_bridge.py`):
+
+- A bridge pitcher is a calibrated question for hitters. His own difficulty is measured against
+  MLB hitters whose scores are fixed, so the Triple-A hitters he faces are measured against a
+  known question. Bridge hitters do the same for pitchers.
+- Bridge players also carry their MLB evidence into Triple-A, which measures how hard
+  Triple-A opponents are.
+- Every Triple-A opponent gets his own difficulty; season, park, team, catcher and umpire
+  effects are estimated and removed. Everything calibrated on MLB stays fixed, so **MLB
+  scores do not change**.
+
+About half of Triple-A plate appearances involve a bridge player. Each player-season gets a
+Triple-A score from his Triple-A plate appearances only, by the MLB rule (no pull at 100+,
+pulled toward the MLB average below), so the same answers give the same score in Triple-A or MLB.
+
+Tested by predicting bridge players' and call-ups' actual MLB results from their Triple-A
+scores (`src/validate_minors.py`; full tables on the testing page). Gap = actual minus predicted
+xwOBA, in scale points (positive: score too low):
+
+| Held-out bridge players, same season | Hitters | Pitchers |
+|---|---|---|
+| Triple-A score, official rule | −22 | −30 |
+| Their own MLB score (in-sample) | −29 | −35 |
+| Naive: Triple-A PAs treated as MLB | −161 | −91 |
+
+A Triple-A score reads bridge players about as well as their own MLB score does; without the
+bridge they would be badly overrated. Call-ups who earn 150+ the next season beat their scores
+(hitters +74, pitchers +38), more than MLB part-timers picked the same way (+40, +32).
+
 ## Next
 
 - Defense and baserunning sections, weighted by their importance relative to hitting.
@@ -133,6 +225,7 @@ git clone https://github.com/quinnpramsay/sat-baseball && cd sat-baseball
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python src/download.py 2021 2026   # Statcast pitch data, ~1 hour
 ./run.sh                                     # archetypes, Graded Contact scoring, validation
+./run_minors.sh                              # Triple-A on the same scale (~3 hours)
 ./serve                                      # open the website at http://localhost:8000
 ```
 

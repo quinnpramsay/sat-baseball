@@ -7,7 +7,7 @@ PY=../.venv/bin/python
 export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
 mkdir -p ../results/logs
 run() { $PY -u score.py --key $1 > ../results/logs/score_$1.log 2>&1 && $PY -u validate.py --key $1 > ../results/logs/validate_$1.log 2>&1; }
-( run graded && $PY section_weights.py > ../results/logs/weights.log 2>&1 && run re24 ) &
+( run graded && $PY section_weights.py > ../results/logs/weights.log 2>&1 && $PY -u score.py --key xwoba > ../results/logs/score_xwoba.log 2>&1 && $PY -u score.py --key xfip --side pitcher > ../results/logs/score_xfip.log 2>&1 && $PY -u no_pull.py > ../results/logs/no_pull.log 2>&1 && run re24 ) &
 A=$!
 ( run contact && run expected && run true ) &
 B=$!
