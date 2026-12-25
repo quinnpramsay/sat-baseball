@@ -48,8 +48,13 @@ comparable scores. This project applies the same idea to baseball:
 
 ## v11 (official): wOBA, park and weather in the question, one scale across years and levels
 
-Three changes. Each one follows the SAT idea: the same answers should give the same score,
+Four changes. Each one follows the SAT idea: the same answers should give the same score,
 whatever year it is, wherever the test was taken, and whichever level it was taken at.
+
+The scores are **descriptive**: they measure how well a player did in that season, on a
+standard test. They are not projections. No score uses age. (One older piece does: the
+minor-league calibration, from v10, groups minor leaguers by age band when it estimates how
+hard each level is. The scores themselves come from the player's own answers.)
 
 **1. The answer is wOBA.** Every plate appearance, for hitters and for pitchers, is graded by
 its wOBA value (`answer_keys.py` key `woba`). The weights are the same in every season and at
@@ -85,7 +90,11 @@ real change into the "season" control. v11 equates seasons through **returning p
 (`irt.py`, `score.EQUATE_KEYS`): a player's two consecutive seasons are linked, so how the
 returning players compare from one year to the next sets each season's level. This is
 common-person equating, the same idea the bridge players already use between Triple-A and MLB
-within a season. What the season control keeps is the environment only. How much a player
+within a season. What the season control keeps is the environment only. The one assumption:
+taken together, the returning players are the same players from one year to the next. If
+every returning player got better at once, the model cannot tell that apart from an easier
+environment, and no data could. What it does measure is a change in who is in the league:
+better newcomers, weaker players leaving. How much a player
 can change in a year (`link_sd`) is estimated from the data. The links only set each season's
 level: a complete test is still scored from that season's answers alone (no pull), and an
 incomplete test is pulled toward its own season's average, not toward the player's other
@@ -100,16 +109,14 @@ archetype keeps the archetype he had in Triple-A or MLB that season. Anyone else
 "average question" for his hand (the average difficulty of MLB questions with the same
 hands), and his own difficulty, which every minor-league opponent gets, does the rest.
 
-Not checked yet: v11 has unit tests (`tests/`) on small simulated data, including a test that
-the season links recover a rise in talent that the old model hides. It has not been run on
-the real data, so the numbers in the tables below are v10's.
+Tested: 33 unit tests (`tests/`) pass, on small simulated data. In the simulation the weakest
+players leave and better ones arrive, and the environment gets harder by the same amount, so
+raw results look flat. The old model reports no change between seasons; v11 finds about 85% of
+the real rise (0.41 to 0.48 logits found, against 0.49 to 0.54 true, over three runs). v11 has not
+been run on the real data, so the numbers in the tables below are still v10's.
 
 Open choices:
 
-* Aging. The links assume a returning player's ability does not drift on average from one year
-  to the next. Young players tend to improve and older players decline. If the returning group
-  leans young or old in some season, that season's level moves a little. An age-drift term would
-  fix it.
 * Park across years. One factor per venue. A park that moved its fences (Camden Yards 2022) gets
   one blended factor. Using park-season again would handle that, at the cost of noisier factors.
 * Double-A row details are approximate (runners and outs before a PA come from the state after

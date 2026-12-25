@@ -102,7 +102,7 @@ def rescore_side(pa, fits, side, check=True):
         n = len(persons)
         complete = persons.map(npa).to_numpy() >= S.COMPLETE
         equated = fit.links is not None and len(fit.links) > 0
-        # where "average" is: the player's own season's average on an equated fit (score.EQUATE)
+        # where "average" is: the player's own season's average on an equated fit (score.EQUATE_KEYS)
         centre = fit.season_mean[fit.person_season] * a if equated else np.zeros(n)
         if check and equated:
             # equated fit (irt.py): each player's prior is his season's average and his linked

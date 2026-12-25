@@ -239,7 +239,7 @@ def fit_2pl(y, person, item, n_person, n_item, env=None, offset=None,
     _, se, eta, _ = state(x)
 
     # equivalent model with population sd(theta)=1: theta/sigma, a*sigma
-    th, u, d, betas, m = unpack(x)
+    th, u, d, betas, smean = unpack(x)
     th, se = th / sigma, se / sigma
     a = np.exp(u) * sigma
     # centre env effects (mean over observations = 0) and push the mean into d
@@ -252,6 +252,6 @@ def fit_2pl(y, person, item, n_person, n_item, env=None, offset=None,
         ll = -0.5 * np.sum((y - eta) ** 2) / phi
     else:
         ll = -np.sum(np.logaddexp(0, eta) - y * eta)
-    eq = dict(season_mean=m / sigma, link_sd=omega, person_season=season, links=links) if equate else {}
+    eq = dict(season_mean=smean / sigma, link_sd=omega, person_season=season, links=links) if equate else {}
     return IRTFit(theta=th, se=se, a=a, d=d, env=env_out, sigma=sigma, loglik=ll, phi=phi,
                   family=family, **eq)

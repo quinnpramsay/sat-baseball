@@ -1,8 +1,10 @@
 """One scale across seasons: returning players equate seasons (irt.py, score.py).
 
-Simulated data: in season 2 every player is better by EDGE logits, and the environment is
-harder by the same amount, so raw results look the same in both seasons. Without links the
-model must call the two seasons equal; with links it should find the rise in talent."""
+Simulated data: between seasons the weakest players leave and better new players arrive, so
+season 2's league is better on average. Returning players are the same players. The
+environment in season 2 is harder by exactly the talent gain, so raw results look the same in
+both seasons. Without links the model must call the two seasons equal; with links the
+returning players show that the environment got harder, and the gain in talent is found."""
 import numpy as np
 import pandas as pd
 import pytest
@@ -12,23 +14,23 @@ import score as S                                  # noqa: E402
 from irt import conditional_prior, fit_2pl, likelihood_part   # noqa: E402
 from irt_bridge import score_persons               # noqa: E402
 
-EDGE = 0.5
 
-
-def simulate(seed=0, n1=400, n_back=300, n_new=150, n_items=20, per=60):
+def simulate(seed=0, n1=400, n_leave=100, n_new=150, n_items=20, per=60):
     rng = np.random.default_rng(seed)
     th1 = rng.normal(0, 1, n1)
-    th2 = np.r_[th1[:n_back] + EDGE + rng.normal(0, 0.3, n_back), rng.normal(EDGE, 1, n_new)]
-    ids = np.r_[np.arange(n1), np.arange(n_back), np.arange(n1, n1 + n_new)]
-    years = np.r_[np.full(n1, 2021), np.full(n_back + n_new, 2022)]
+    stay = np.argsort(th1)[n_leave:]                       # the weakest players leave
+    th2 = np.r_[th1[stay] + rng.normal(0, 0.3, len(stay)), rng.normal(0.8, 1, n_new)]
+    rise = th2.mean() - th1.mean()
+    ids = np.r_[np.arange(n1), stay, np.arange(n1, n1 + n_new)]
+    years = np.r_[np.full(n1, 2021), np.full(len(th2), 2022)]
     theta = np.r_[th1, th2]
     d_item = rng.normal(0.3, 0.6, n_items)
     person = np.repeat(np.arange(len(theta)), per)
     item = rng.integers(0, n_items, len(person))
-    env_season = np.where(years[person] == 2022, -EDGE, 0.0)
+    env_season = np.where(years[person] == 2022, -rise, 0.0)
     y = rng.random(len(person)) < 1 / (1 + np.exp(-(theta[person] - d_item[item] + env_season)))
     labels = pd.Series([f"{i}_{t}" for i, t in zip(ids, years)])
-    return y.astype(float), person, item, years, labels, theta
+    return y.astype(float), person, item, years, labels, rise
 
 
 def fit(y, person, item, years, labels, equate):
@@ -64,10 +66,12 @@ def test_without_links_seasons_are_assumed_equal():
 
 def test_links_recover_the_rise_in_talent():
     data = simulate()
+    true_rise = data[5]
+    assert true_rise > 0.4
     f, plab, _ = fit(*data[:5], equate=True)
     assert f.season_mean[0] == 0
     rise = season_avg(f, plab) * f.sigma          # back to logits
-    assert rise == pytest.approx(EDGE, abs=0.15)
+    assert rise == pytest.approx(true_rise, abs=0.15)
     assert f.link_sd < f.sigma                    # a player changes less in a year than players differ
 
 
