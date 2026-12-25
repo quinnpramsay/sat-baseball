@@ -150,7 +150,7 @@ def build_pa_minors() -> pd.DataFrame:
 
     ump = pd.read_parquet(ROOT / "data" / "raw" / "umpires_minors.parquet")
     pa = pa.merge(ump, on="game_pk", how="left")
-    pa = add_question_features(pa, level_col="level")   # park (per level, every season), temp, wind
+    pa = add_question_features(pa, level_col="level")   # park (per level and season), temp, wind
     yr = pa["game_year"].astype(str)
     lv = pa["level"] + ":"
     top = pa["inning_topbot"] == "Top"

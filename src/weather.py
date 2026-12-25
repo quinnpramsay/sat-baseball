@@ -3,7 +3,8 @@
 On the SAT a question is the same question in any year. Here a question is the opponent's
 archetype PLUS where and in what conditions it was asked:
 
-  park   the ballpark (MLB Stats API venue id, the same in every season; home team if unknown)
+  park   the ballpark in that season (MLB Stats API venue id + season; home team if unknown),
+         because parks change (fences moved, new surfaces, humidors)
   temp   game-time temperature, in 10-degree bins
   wind   wind blowing out (+) or in (-), in mph, in bins
   humid  humidity bins, only if data/raw/weather.parquet has a `humidity` column
@@ -86,10 +87,10 @@ def features(w):
 
 
 def add_question_features(pa, level_col=None, weather=None):
-    """Adds park (venue across seasons), temp, wind (and humid, if available) to a PA table
-    with game_pk and home_team. level_col: a column such as "level"; its value prefixes the
-    park ("AAA:2532") so parks at different levels stay apart. weather: the weather table
-    (default: data/raw/weather.parquet)."""
+    """Adds park (venue and season), temp, wind (and humid, if available) to a PA table with
+    game_pk, game_year and home_team. level_col: a column such as "level"; its value prefixes
+    the park ("AAA:2532_2024") so parks at different levels stay apart. weather: the weather
+    table (default: data/raw/weather.parquet)."""
     if weather is None and OUT.exists():
         weather = pd.read_parquet(OUT)
     if weather is not None:
@@ -103,7 +104,7 @@ def add_question_features(pa, level_col=None, weather=None):
     print(f"weather known for {known:.1%} of plate appearances")
     venue = pa["venue"].where(pa["venue"].notna(), "team:" + pa["home_team"].astype(str))
     prefix = pa[level_col].astype(str) + ":" if level_col else ""
-    pa["park"] = prefix + venue.astype(str)
+    pa["park"] = prefix + venue.astype(str) + "_" + pa["game_year"].astype(str)
     for c in ("temp", "wind") + (("humid",) if "humid" in pa else ()):
         pa[c] = pa[c].fillna("unknown")
     return pa.drop(columns="venue")

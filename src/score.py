@@ -11,8 +11,8 @@ v1 ("true") = TRUE OUTCOMES split into five sections (a sequential tree):
 
 Hitters' questions  = pitcher archetype x batter side.
 Pitchers' questions = batter archetype x pitcher hand.
-Each question is also asked somewhere, in some weather: the park (venue, the same in every
-season), temperature and wind (weather.py) are part of the question's difficulty.
+Each question is also asked somewhere, in some weather: the park (venue in that season),
+temperature and wind (weather.py) are part of the question's difficulty.
 Environment controls (estimated, then set to neutral): season, base-out state
 (24), times through the order, park, temperature, wind, opposing team, catcher and
 umpire (env_cols). Pitchers' defense sections also remove their own team's
@@ -171,7 +171,7 @@ def build_pa() -> pd.DataFrame:
 
     ump = pd.read_parquet(ROOT / "data" / "raw" / "umpires.parquet")
     pa = pa.merge(ump, on="game_pk", how="left")
-    pa = add_question_features(pa)          # park (venue, every season), temperature, wind
+    pa = add_question_features(pa)          # park (venue-season), temperature, wind
     yr = pa["game_year"].astype(str)
     top = pa["inning_topbot"] == "Top"
     pa["fld_team"] = np.where(top, pa["home_team"], pa["away_team"]) + yr

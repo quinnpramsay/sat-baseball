@@ -68,8 +68,11 @@ expected wOBA per PA on the standard test.
 **2. Park and weather are part of the question.** A question used to be an opponent archetype.
 Now it is an archetype asked in a park, at a temperature, in a wind (`src/weather.py`):
 
-* **Park**: the ballpark (Stats API venue), the same in every season, so a park has one factor
-  across years. Minor-league parks are estimated in the minor-league model.
+* **Park**: the ballpark in that season (Stats API venue + season), because parks change
+  (fences moved, new surfaces, humidors). A one-season factor is noisier than a multi-year one,
+  so each park-season is shrunk toward average (ridge, `score.TAU["park"]`): a park with few
+  games that season, like a Double-A park or a team playing in a temporary home, is pulled
+  most. Minor-league parks are estimated in the minor-league model the same way.
 * **Temperature**: game-time, in 10-degree bins (under 50, 50s, ..., 90+).
 * **Wind**: how hard it blows out to center (+) or in (−). Toward a corner counts 70%. Bins: in
   10+ mph, in 5–9, calm or across, out 5–9, out 10+.
@@ -124,8 +127,6 @@ logits below MLB are found at 0.51 to 0.55 and 0.98 to 1.01 below, from bridge p
 
 Open choices:
 
-* Park across years. One factor per venue. A park that moved its fences (Camden Yards 2022) gets
-  one blended factor. Using park-season again would handle that, at the cost of noisier factors.
 * Double-A row details are approximate (runners and outs before a PA come from the state after
   the previous PA; the catcher is the starting catcher). See `src/download_aa.py`.
 

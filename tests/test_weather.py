@@ -41,17 +41,18 @@ def test_humidity_is_used_only_when_present():
     assert g["humid"].tolist() == ["<40", "indoor", "unknown", "40s-50s"]
 
 
-def test_park_is_the_venue_in_every_season():
+def test_park_is_the_venue_in_that_season():
     pa = pd.DataFrame({"game_pk": [1, 2, 3, 9], "home_team": ["NYY", "NYY", "BOS", "SEA"],
-                       "level": ["MLB", "MLB", "AAA", "AA"]})
+                       "level": ["MLB", "MLB", "AAA", "AA"], "game_year": [2024, 2025, 2024, 2024]})
     out = W.add_question_features(pa, level_col="level", weather=weather_table())
-    assert out["park"].tolist() == ["MLB:15", "MLB:15", "AAA:team:BOS", "AA:team:SEA"]
+    # one park factor per season: the same venue in 2024 and 2025 is two parks
+    assert out["park"].tolist() == ["MLB:15_2024", "MLB:15_2025", "AAA:team:BOS_2024", "AA:team:SEA_2024"]
     assert out.loc[3, "temp"] == "unknown"
 
 
 def test_no_weather_file_falls_back(tmp_path, monkeypatch):
     monkeypatch.setattr(W, "OUT", tmp_path / "missing.parquet")
-    pa = pd.DataFrame({"game_pk": [1, 2], "home_team": ["NYY", "BOS"]})
+    pa = pd.DataFrame({"game_pk": [1, 2], "home_team": ["NYY", "BOS"], "game_year": [2023, 2023]})
     out = W.add_question_features(pa)
-    assert out["park"].tolist() == ["team:NYY", "team:BOS"]
+    assert out["park"].tolist() == ["team:NYY_2023", "team:BOS_2023"]
     assert set(out["temp"]) == {"unknown"} and set(out["wind"]) == {"unknown"}
