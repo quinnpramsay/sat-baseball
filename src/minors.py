@@ -26,16 +26,19 @@ One model per section and side (the CALIBRATION step):
           + level-season       Triple-A environment that year
           + minor-league park, opposing team, catcher, umpire
 
-In calibration, players' priors are centered on the average of their main level and age band
-(MLB players: the MLB population), and opponents' priors on their level's average, so the
-level parameters are not pulled toward MLB.
+In calibration, players' priors are centered on the average of their main level (MLB players:
+the MLB population), and opponents' priors on their level's average, so the level parameters
+are not pulled toward MLB. No age: the reference between levels is the bridge players' own
+ability, treated as the same at every level he played in that season. Known bias: players are
+often promoted when they are hot, so part of a call-up's good run can be read as the higher
+level being easier than it is.
 
 Then the SCORING step: every minor-league player-season gets one Triple-A score, from his
 Triple-A plate appearances only, with everything else held at the calibrated values. The
 rule is the MLB one (score.NO_PULL_SD): a complete test (100+ PA or batters faced) is scored
 from the player's own answers with no pull toward the average; an incomplete test is pulled
 toward the MLB average. The same answers give the same score in Triple-A or MLB
-(OFFICIAL_PRIOR; validate_minors.py compares it with level+age, MLB-only and almost-no prior
+(OFFICIAL_PRIOR; validate_minors.py compares it with level, MLB-only and almost-no prior
 on held-out bridge players and call-ups). Bridge players therefore get a Triple-A score that
 can be checked against their MLB score. The composite, section weights and 0-1000 scale are
 the MLB ones, unchanged.
@@ -82,53 +85,23 @@ LEVEL_NAME = {"AAA": "Triple-A", "AA": "Double-A", "MLB": "MLB"}
 TAU_M = {"lvl": 1.0, "park": 0.15, "opp_team": 0.15, "def_team": 0.15, "catcher": 0.15, "ump": 0.10}
 SHARED_ENV = {"season", "base_out", "tto", "temp", "wind", "humid"}   # MLB values used at every level
 NO_TRACKING_KEYS = {"woba"}          # answer keys that grade a PA without batted-ball tracking
-# Players' priors: the average of their level AND age. A 22-year-old in Triple-A is usually a
-# prospect, a 30-year-old usually is not; call-ups are picked partly on things the test cannot
-# see, and age carries much of that. Band edges (season age, as of June 30):
-AGE_EDGES = {"AAA": [22, 23, 24, 25, 26, 27, 29],   # <=22, 23 ... 28-29, 30+
-             "AA": [21, 22, 23, 24, 25, 26, 28]}    # <=21, 22 ... 27-28, 29+
-DEFAULT_AGE = {"AAA": 25, "AA": 23}
+# Players' priors in calibration: the average of their level (no age). The bridge players'
+# own ability is the reference between levels: one ability per player-season, the same at
+# every level he played that season.
 # "rule": complete tests unpulled, incomplete pulled toward the MLB average (as in MLB).
 # Chosen 2026-12-15; the MLB prior for incomplete tests from the bridge-player tests.
 OFFICIAL_PRIOR = "rule"
 
 
 def person_groups():
-    """Group ids: 0 = MLB, then one per (level, age band). Returns (offsets, n_groups, sdmap)."""
-    off, g, sdmap = {}, 1, [0]
-    for slot, lv in enumerate(MINOR_LEVELS, start=1):
-        off[lv] = g
-        nb = len(AGE_EDGES[lv]) + 1
-        g += nb
-        sdmap += [slot] * nb
-    return off, g, np.array(sdmap)
+    """Group ids: 0 = MLB, then one per minor-league level. Returns (offsets, n_groups, sdmap)."""
+    off = {lv: i for i, lv in enumerate(MINOR_LEVELS, start=1)}
+    return off, len(MINOR_LEVELS) + 1, np.arange(len(MINOR_LEVELS) + 1)
 
 
-def group_of(level, age):
+def group_of(level):
     off, _, _ = person_groups()
-    level = np.asarray(level, dtype=object)
-    age = np.asarray(age, float)
-    out = np.zeros(len(level), int)
-    for lv in MINOR_LEVELS:
-        m = level == lv
-        a = np.where(np.isnan(age[m]), DEFAULT_AGE[lv], age[m])
-        out[m] = off[lv] + np.searchsorted(AGE_EDGES[lv], a, side="left")
-    return out
-
-
-def ages():
-    """Season age (as of June 30) for every player-season key 'id_year'."""
-    b, any_season = bios()
-    bd = pd.concat([b, any_season]).drop_duplicates("player_id").set_index("player_id")["birth_date"]
-    bd = pd.to_datetime(bd, errors="coerce")
-    def f(keys):
-        k = pd.Series(list(keys), dtype=str)
-        pid = k.str.split("_").str[0].astype(int)
-        yr = k.str.split("_").str[1].str[:4].astype(int)
-        d = pid.map(bd)
-        age = yr - d.dt.year - ((d.dt.month > 6) | ((d.dt.month == 6) & (d.dt.day > 30))).astype(float)
-        return age.to_numpy(float)
-    return f
+    return np.array([off.get(lv, 0) for lv in np.asarray(level, dtype=object)], int)
 
 
 # ---------------------------------------------------------------- data
@@ -344,7 +317,6 @@ def calibrate(mlb, mi, fits, side, s, holdout=frozenset(), verbose=True):
     # main minor-league level (for MLB-main players whose MLB evidence is held out)
     mi_main = (d.loc[~is_mlb].groupby("pkey")["level"].agg(lambda x: x.value_counts().idxmax())
                .reindex(persons).to_numpy(dtype=object))
-    age = ages()(persons)
     # MLB likelihood only (prior removed, including an equated fit's links to other seasons)
     m_lik, p_lik = likelihood_part(f["fit"])
     idx = pd.Index(f["persons"]).astype(str).get_indexer(persons)
@@ -354,9 +326,9 @@ def calibrate(mlb, mi, fits, side, s, holdout=frozenset(), verbose=True):
     has = ~np.isnan(t) & ~persons.isin(list(holdout))
     target = np.where(has, a * mean_lik, 0.0)
     prec = np.where(has, prec_lik / a ** 2, 0.0)
-    # MLB-main players with MLB evidence: the MLB population; everyone else: level x age
+    # MLB-main players with MLB evidence: the MLB population; everyone else: their level's
     mlb_main = (main == "MLB") & has
-    pgroup = np.where(mlb_main, 0, group_of(np.where(main == "MLB", mi_main, main), age))
+    pgroup = np.where(mlb_main, 0, group_of(np.where(main == "MLB", mi_main, main)))
     _, n_pg, sdmap = person_groups()
 
     opps_ix = pd.Index(sorted(set(d["okey"])))
@@ -400,26 +372,19 @@ def score_side(mi, cal, side, prior=OFFICIAL_PRIOR, sections=None):
     """One ability per player-season-LEVEL from that level's PAs only, everything else fixed
     at the calibrated values.
     prior: "rule" (official, as for MLB scores: complete tests no prior, incomplete tests
-    the MLB population), "mlb" (MLB population for everyone), "level_age" (that level and
-    age band's population, from calibration), "level", or "flat" (none for anyone)."""
+    the MLB population), "mlb" (MLB population for everyone), "level" (that level's
+    population, from calibration), or "flat" (none for anyone)."""
     person_col = "batter" if side == "hitter" else "pitcher"
     pkey = mi[person_col].astype(str) + "_" + mi["game_year"].astype(str) + "|" + mi["level"]
     people = mi.groupby(pkey).agg(player_id=(person_col, "first"), season=("game_year", "first"),
                                   level=("level", "first"), pa=("outcome", "size"))
-    people["age"] = ages()(people["player_id"].astype(str) + "_" + people["season"].astype(str))
-    grp = group_of(people["level"], people["age"])
+    grp = group_of(people["level"])
     for s in sections or O.key(side).sections:
         c = cal[side][s]
         fit, a = c["fit"], c["a"]
         r = c["rows"][~c["is_mlb"]]
         ix = people.index.get_indexer(r["pkey"] + "|" + r["level"])
         pm, psd = fit.mean["person"][grp], fit.sd["person"][grp]
-        if prior == "level":  # level only: PA-weighted average of the level's age bands
-            for lv in MINOR_LEVELS:
-                m = (people["level"] == lv).to_numpy()
-                if m.any():
-                    w = np.bincount(grp[m], people["pa"].to_numpy()[m], len(fit.mean["person"]))
-                    pm = np.where(m, np.sum(w * fit.mean["person"]) / w.sum(), pm)
         # the MLB average of that season (0 unless the MLB fit equates seasons)
         mlb_avg = a * people["season"].map(c.get("mlb_mean", {})).fillna(0.0).to_numpy(float)
         if prior == "flat":
@@ -493,13 +458,9 @@ def level_summary(cal):
             f = c["fit"]
             off, _, _ = person_groups()
             for lv in MINOR_LEVELS:
-                edges = AGE_EDGES[lv]
-                for b in range(len(edges) + 1):
-                    gi = off[lv] + b
-                    band = (f"<={edges[0]}" if b == 0 else f"{edges[-1] + 1}+" if b == len(edges)
-                            else f"{edges[b - 1] + 1}-{edges[b]}")
-                    rows.append(dict(side=side, section=s, level=lv, age=band,
-                                     player_mean=f.mean["person"][gi] / c["a"], player_sd=f.sd["person"][gi] / c["a"]))
+                gi = off[lv]
+                rows.append(dict(side=side, section=s, level=lv,
+                                 player_mean=f.mean["person"][gi] / c["a"], player_sd=f.sd["person"][gi] / c["a"]))
             for i, lv in enumerate(LEVELS):
                 rows.append(dict(side=side, section=s, level=lv, opp_mean=f.mean["opp"][i], opp_sd=f.sd["opp"][i]))
             for lab, e in zip(c["labels"]["lvl"], f.effect["lvl"]):

@@ -33,7 +33,7 @@ def minors_section():
     V = pd.DataFrame(json.loads(f.read_text()))
     official = "rule"
     pri = {"rule": "Official rule: no pull at 100+, MLB average below", "mlb": "Pulled toward the MLB average, everyone",
-           "level_age": "Pulled toward level and age, everyone", "flat": "No pull, everyone"}
+           "level": "Pulled toward the level average, everyone", "flat": "No pull, everyone"}
 
     def get(side, group):
         r = V[(V["side"] == side) & (V["group"] == group)]
@@ -97,7 +97,7 @@ def minors_section():
 <section id="minors">
   <h2>Minor leagues: does a Triple-A 450 mean an MLB 450?</h2>
   <p>Minor leaguers are put on the MLB scale through bridge players, who play in both in the same season (see <a href="index.html#minor-leagues">how</a>). Each test below takes a player's minor-league score, predicts what he should do on the MLB test he actually took (the real MLB questions, parks and situations), and compares the prediction with what happened. <b>Gap</b> = actual minus predicted xwOBA per PA, in scale points: positive means the players did better in MLB than their score said, so the score was too low. <b>Answers obs/exp</b> = answers that happened (xwOBA, or xFIP weight) over answers predicted. <b>r</b> = correlation of predicted and actual MLB xwOBA, players with 50+ MLB PA.</p>
-  <p>Triple-A scores follow the MLB rule (see <a href="#no-pull">the scoring rule</a>): from 100 PA or batters faced, the player's own results with no pull; under 100, pulled toward the MLB average. Every test also shows three alternatives: everyone pulled toward the MLB average, everyone pulled toward players of the same level and age, and no pull for anyone. Every score uses the official answer keys (xwOBA outcome for hitters, xFIP for pitchers).</p>
+  <p>Triple-A scores follow the MLB rule (see <a href="#no-pull">the scoring rule</a>): from 100 PA or batters faced, the player's own results with no pull; under 100, pulled toward the MLB average. Every test also shows three alternatives: everyone pulled toward the MLB average, everyone pulled toward the average player at the same level, and no pull for anyone. Every score uses the official answer key (wOBA, for hitters and pitchers).</p>
   <h3 style="font-family:var(--font-display);font-size:17px;margin:18px 0 6px">1. Held-out bridge players, same season</h3>
   <p>Bridge players (20+ PA in MLB and in the minors) split into five groups. For each group the link was rebuilt without that group's MLB data, the group was scored from its minor-league plate appearances only, and those scores predicted its MLB plate appearances.</p>
   {tb(t1)}

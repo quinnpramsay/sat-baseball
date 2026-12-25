@@ -48,13 +48,11 @@ comparable scores. This project applies the same idea to baseball:
 
 ## v11 (official): wOBA, park and weather in the question, one scale across years and levels
 
-Four changes. Each one follows the SAT idea: the same answers should give the same score,
+Five changes. Each one follows the SAT idea: the same answers should give the same score,
 whatever year it is, wherever the test was taken, and whichever level it was taken at.
 
 The scores are **descriptive**: they measure how well a player did in that season, on a
-standard test. They are not projections. No score uses age. (One older piece does: the
-minor-league calibration, from v10, groups minor leaguers by age band when it estimates how
-hard each level is. The scores themselves come from the player's own answers.)
+standard test. They are not projections. Nothing in the model uses age.
 
 **1. The answer is wOBA.** Every plate appearance, for hitters and for pitchers, is graded by
 its wOBA value (`answer_keys.py` key `woba`). The weights are the same in every season and at
@@ -109,11 +107,20 @@ archetype keeps the archetype he had in Triple-A or MLB that season. Anyone else
 "average question" for his hand (the average difficulty of MLB questions with the same
 hands), and his own difficulty, which every minor-league opponent gets, does the rest.
 
-Tested: 33 unit tests (`tests/`) pass, on small simulated data. In the simulation the weakest
+**5. No age in the level link.** v10 grouped minor leaguers by age band when it estimated how
+hard each level is. v11 drops that: how hard each level is comes from same-season bridge
+players alone. The assumption, stated plainly: a player's ability is the same at both levels
+within a season. One known source of bias: players are often promoted when they are hot, so
+part of a call-up's good run can make the higher level look easier than it is (and a player
+sent down when cold can make the lower level look harder).
+
+Tested: 35 unit tests (`tests/`) pass, on small simulated data. In the simulation the weakest
 players leave and better ones arrive, and the environment gets harder by the same amount, so
 raw results look flat. The old model reports no change between seasons; v11 finds about 85% of
 the real rise (0.41 to 0.48 logits found, against 0.49 to 0.54 true, over three runs). v11 has not
-been run on the real data, so the numbers in the tables below are still v10's.
+been run on the real data, so the numbers in the tables below are still v10's. A second
+simulation checks the level link with no age: Triple-A and Double-A hitters set 0.5 and 1.0
+logits below MLB are found at 0.51 to 0.55 and 0.98 to 1.01 below, from bridge players alone.
 
 Open choices:
 

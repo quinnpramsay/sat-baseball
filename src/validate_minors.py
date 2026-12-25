@@ -17,7 +17,7 @@ questions, parks and situations), and compare with what happened.
 Every score is put through the official rule's section set first (official.prepare: sections
 that are mostly luck count as average), so each test checks the scores as published. The
 official scoring prior is "rule" (complete tests unpulled, incomplete tests pulled toward the
-MLB average, as for MLB scores); "mlb", "level_age" and "flat" are for comparison.
+MLB average, as for MLB scores); "mlb", "level" and "flat" are for comparison.
 
 Calibration-in-the-large: observed / expected for each section (K, BB, barrels ...)
 and observed minus expected xwOBA per PA. A posterior mean predicts honestly even when
@@ -41,7 +41,7 @@ from irt_bridge import score_persons
 
 RES, PROC = M.RES, M.PROC
 FOLDS = 5
-PRIORS = ("rule", "mlb", "level_age", "flat")  # rule = official (see minors.score_side)
+PRIORS = ("rule", "mlb", "level", "flat")  # rule = official (see minors.score_side)
 MIN_PA = 20  # bridge player-season: at least this many PA (BF) in MLB and in the minors
 
 
