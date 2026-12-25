@@ -1,7 +1,7 @@
 """Player bios (height, handedness, position) from the MLB Stats API, one call per season.
 
 Usage: python src/players.py 2021 2026            MLB -> data/raw/players.parquet
-       python src/players.py 2021 2026 --minors   Triple-A + Single-A -> data/raw/players_minors.parquet
+       python src/players.py 2021 2026 --minors   Triple-A, Double-A, Single-A -> data/raw/players_minors.parquet
 """
 import json
 import sys
@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 RAW = Path(__file__).resolve().parents[1] / "data" / "raw"
-SPORTS = {"mlb": [1], "minors": [11, 14]}  # 11 = Triple-A, 14 = Single-A
+SPORTS = {"mlb": [1], "minors": [11, 12, 14]}  # 11 = Triple-A, 12 = Double-A, 14 = Single-A
 
 
 def height_in(h: str):

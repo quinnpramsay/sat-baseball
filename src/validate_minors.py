@@ -17,7 +17,7 @@ questions, parks and situations), and compare with what happened.
 Every score is put through the official rule's section set first (official.prepare: sections
 that are mostly luck count as average), so each test checks the scores as published. The
 official scoring prior is "rule" (complete tests unpulled, incomplete tests pulled toward the
-MLB average, as for MLB scores); "mlb", "level_age" and "flat" are for comparison.
+MLB average, as for MLB scores); "mlb", "level" and "flat" are for comparison.
 
 Calibration-in-the-large: observed / expected for each section (K, BB, barrels ...)
 and observed minus expected xwOBA per PA. A posterior mean predicts honestly even when
@@ -41,7 +41,7 @@ from irt_bridge import score_persons
 
 RES, PROC = M.RES, M.PROC
 FOLDS = 5
-PRIORS = ("rule", "mlb", "level_age", "flat")  # rule = official (see minors.score_side)
+PRIORS = ("rule", "mlb", "level", "flat")  # rule = official (see minors.score_side)
 MIN_PA = 20  # bridge player-season: at least this many PA (BF) in MLB and in the minors
 
 
@@ -54,12 +54,12 @@ def row_eta(rows, fits, side, th):
         item_col = "h_item" if side == "hitter" else "p_item"
         ix = M.item_index(f["items"], rows[item_col].to_numpy())
         eta = fit.a[0] * th[s] - fit.d[np.where(ix < 0, 0, ix)]
-        opp_col = "fld_team" if side == "hitter" else "bat_team"
-        cols = {"season": "season", "base_out": "base_out", "tto": "tto", "park": "park", "opp": opp_col}
-        if s in O.key(side).ump_sections:
-            cols.update(catcher="catcher", ump="ump")
-        for b, c in cols.items():
-            eta = eta + M.lookup(env[b], fit.env[b], rows[c])
+        cols = S.env_cols(O.key(side), s, side, rows)
+        for b in env:
+            eta = eta + M.lookup(env[b], fit.env[b], rows[cols[b]])
+        dfn = M.mlb_defense(fits, side, s)
+        if dfn is not None:   # pitchers: their own team's defense, from the hitters' model
+            eta = eta + rows["fld_team"].map(dfn).fillna(0).to_numpy()
         out[s] = eta
     return out
 

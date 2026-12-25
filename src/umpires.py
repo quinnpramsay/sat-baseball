@@ -1,7 +1,7 @@
 """Home-plate umpire per game from the MLB Stats API schedule (one call per season).
 
 Usage: python src/umpires.py 2021 2026            MLB -> data/raw/umpires.parquet
-       python src/umpires.py 2021 2026 --minors   Triple-A + Single-A -> data/raw/umpires_minors.parquet
+       python src/umpires.py 2021 2026 --minors   Triple-A, Double-A, Single-A -> data/raw/umpires_minors.parquet
 """
 import json
 import sys
@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 RAW = Path(__file__).resolve().parents[1] / "data" / "raw"
-SPORTS = {"mlb": [1], "minors": [11, 14]}
+SPORTS = {"mlb": [1], "minors": [11, 12, 14]}
 
 
 def main(y0: int, y1: int, which: str = "mlb") -> None:

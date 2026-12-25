@@ -11,24 +11,33 @@ v1 ("true") = TRUE OUTCOMES split into five sections (a sequential tree):
 
 Hitters' questions  = pitcher archetype x batter side.
 Pitchers' questions = batter archetype x pitcher hand.
+Each question is also asked somewhere, in some weather: the park (venue in that season),
+temperature and wind (weather.py) are part of the question's difficulty.
 Environment controls (estimated, then set to neutral): season, base-out state
-(24), times through the order, park, opposing team, catcher and umpire (contact
-and eye sections). Pitchers' hitting/gap sections also remove their own team's
+(24), times through the order, park, temperature, wind, opposing team, catcher and
+umpire (env_cols). Pitchers' defense sections also remove their own team's
 defense, taken from the hitters' model where it is well identified.
+
+One scale across seasons (EQUATE_KEYS, the official key): a player's consecutive seasons are
+linked, so the returning players tie each season to the one before. Each season's average ability is then
+measured (not assumed equal), and the season control is left with the environment only.
 
 Composite = expected wOBA on ONE standard form (the league-wide mix of
 archetypes, 2021-2026 pooled) at a neutral environment, i.e. every player
 "takes the same test".
 """
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from scipy.special import expit
 
+import answer_keys as A
 from answer_keys import KEYS, TAG
 from irt import fit_2pl
+from weather import add_question_features
 
 ROOT = Path(__file__).resolve().parents[1]
 PROC = ROOT / "data" / "processed"
@@ -44,8 +53,8 @@ OUTCOME = {
     "triple_play": "OUT",
 }  # excluded: intent_walk, sac_bunt(s), catcher_interf, truncated_pa
 
-ROW_COLS = ["batter", "pitcher", "game_year", "h_item", "p_item", "season", "base_out", "tto",
-            "park", "fld_team", "bat_team", "catcher", "ump"]
+ROW_COLS = ["batter", "pitcher", "game_year", "h_item", "p_item", "p_throws", "season", "base_out", "tto",
+            "park", "temp", "wind", "humid", "fld_team", "bat_team", "catcher", "ump"]
 
 REGULAR = 300        # PA / BF that defines an "average regular" (scale anchor)
 COMPLETE = 100       # below this the test is flagged incomplete
@@ -59,14 +68,71 @@ SCALE_MID = 500
 EDGE = 25            # most extreme player-season (all years) lands this far inside 0/1000
 SCALE_SD = None      # points per regular-SD; None = fit to the data (then frozen in README)
 N_DRAWS = 300
-TAU = {"season": 1.0, "base_out": 1.0, "tto": 1.0, "park": 0.15, "opp": 0.15,
-       "catcher": 0.15, "ump": 0.10}
+TAU = {"season": 1.0, "base_out": 1.0, "tto": 1.0, "park": 0.15, "temp": 0.15, "wind": 0.15,
+       "humid": 0.15, "opp": 0.15, "catcher": 0.15, "ump": 0.10}
+# Keys whose fit links each player's consecutive seasons (one scale across years). Only the
+# official key: the answer-key experiments (and their validation) stay single-season, so their
+# reliability and stability numbers are not helped by a player's other seasons.
+EQUATE_KEYS = {"woba"}
+
+
+def env_cols(key, s, side, pa=None):
+    """Environment blocks of one section -> the column each one reads. The park and weather
+    blocks are the question's setting; humidity only when the data has it."""
+    cols = {"season": "season", "base_out": "base_out", "tto": "tto",
+            "park": "park", "temp": "temp", "wind": "wind",
+            "opp": "fld_team" if side == "hitter" else "bat_team"}
+    if pa is not None and "humid" in pa:
+        cols["humid"] = "humid"
+    if s in key.ump_sections:
+        cols.update(catcher="catcher", ump="ump")
+    return cols
+
+
+def generic_label(item, side, p_throws):
+    """The 'average question' for an opponent whose archetype is unknown (Double-A has no
+    pitch tracking): hitters 'R?|L' (a right-hander, batting left), pitchers 'B?|R'."""
+    if side == "hitter":
+        return f"{str(item)[0]}?|{str(item)[-1]}"
+    return f"B?|{p_throws}"
+
+
+def generic_difficulty(d, f, side):
+    """Difficulty of each average question: the mean difficulty of the questions actually
+    asked in MLB with the same hands (section rows d, fit f)."""
+    item_col = "h_item" if side == "hitter" else "p_item"
+    dd = f.d[pd.Index(sorted(set(d[item_col]))).get_indexer(d[item_col])]
+    lab = [generic_label(i, side, t) for i, t in zip(d[item_col], d["p_throws"])]
+    return pd.Series(dd).groupby(np.asarray(lab)).mean().to_dict()
+
+
+def season_means(f):
+    """{season: that season's average ability, population sd units} from an equated fit
+    (all 0 for a fit that is not equated)."""
+    fit = f["fit"]
+    years = sorted({int(str(p).rsplit("_", 1)[1]) for p in f["persons"]})
+    if fit.links is None or len(fit.links) == 0:
+        return dict.fromkeys(years, 0.0)
+    return dict(zip(years, np.asarray(fit.season_mean, float)))
+
+
+def season_links(persons):
+    """Person labels 'id_year' -> (season index per person, pairs of the same player's
+    consecutive seasons)."""
+    lab = pd.Series(persons, dtype=str)
+    pid, yr = lab.str.rsplit("_", n=1).str[0], lab.str.rsplit("_", n=1).str[1].astype(int)
+    years = np.sort(yr.unique())
+    season = np.searchsorted(years, yr.to_numpy())
+    pos = pd.Series(np.arange(len(lab)), index=pid + "_" + yr.astype(str))
+    nxt = (pid + "_" + (yr + 1).astype(str)).map(pos)
+    i = np.flatnonzero(nxt.notna().to_numpy())
+    return season, np.column_stack([i, nxt.to_numpy()[i].astype(int)]) if len(i) else np.zeros((0, 2), int)
 
 
 def section_rows(pa: pd.DataFrame, s: str, key) -> pd.DataFrame:
     m, y = key.rows(pa, s)
     m = np.asarray(m, bool)
-    d = pa.loc[m, ROW_COLS].copy()
+    d = pa.loc[m, [c for c in ROW_COLS if c in pa]].copy()
     d["y"] = np.asarray(y, float)[m]
     return d
 
@@ -82,6 +148,9 @@ def build_pa() -> pd.DataFrame:
     pa = p[p["events"].notna()].drop(columns="delta_run_exp").join(re24, on=["game_pk", "at_bat_number"])
     pa["outcome"] = pa["events"].map(OUTCOME)
     pa = pa[pa["outcome"].notna()]
+    # the fixed wOBA weights every season and level is graded with (answer_keys "woba")
+    A.WOBA_WEIGHTS.write_text(json.dumps(A.measure_woba_weights(pa), indent=1))
+    print("wOBA weights (MLB, all seasons pooled):", A.woba_weights())
     pa["lsa"] = pa["launch_speed_angle"].astype(float)
     bbe = pa["outcome"].isin(["HR", "1B", "2B", "3B", "OUT"])
     xw = pa["estimated_woba_using_speedangle"].astype(float)
@@ -102,9 +171,9 @@ def build_pa() -> pd.DataFrame:
 
     ump = pd.read_parquet(ROOT / "data" / "raw" / "umpires.parquet")
     pa = pa.merge(ump, on="game_pk", how="left")
+    pa = add_question_features(pa)          # park (venue-season), temperature, wind
     yr = pa["game_year"].astype(str)
     top = pa["inning_topbot"] == "Top"
-    pa["park"] = pa["home_team"] + yr
     pa["fld_team"] = np.where(top, pa["home_team"], pa["away_team"]) + yr
     pa["bat_team"] = np.where(top, pa["away_team"], pa["home_team"]) + yr
     pa["catcher"] = pa["fielder_2"].astype("Int64").astype(str) + "_" + yr
@@ -128,22 +197,18 @@ def codes(s: pd.Series):
     return c, u
 
 
-def fit_side(pa, side, key, offsets=None):
-    """side='hitter' or 'pitcher'. Returns {section: (fit, person_labels, item_labels, env_labels)}."""
+def fit_side(pa, side, key, offsets=None, equate=False):
+    """side='hitter' or 'pitcher'. Returns {section: (fit, person_labels, item_labels, env_labels)}.
+    equate: link each player's consecutive seasons (irt.py) so seasons share one scale."""
     person_col = "batter" if side == "hitter" else "pitcher"
     item_col = "h_item" if side == "hitter" else "p_item"
-    opp_col = "fld_team" if side == "hitter" else "bat_team"
     out = {}
     for s in key.sections:
         d = section_rows(pa, s, key)
         person, plab = codes(d[person_col].astype(str) + "_" + d["game_year"].astype(str))
         item, ilab = codes(d[item_col])
-        blocks = ["season", "base_out", "tto", "park", "opp"]
-        if s in key.ump_sections:
-            blocks += ["catcher", "ump"]
         env, elab = {}, {}
-        for b in blocks:
-            col = opp_col if b == "opp" else b
+        for b, col in env_cols(key, s, side, pa).items():
             c, u = codes(d[col])
             env[b] = (c, len(u), TAU[b])
             elab[b] = u
@@ -155,11 +220,14 @@ def fit_side(pa, side, key, offsets=None):
             k_off = key.offset(pa.loc[np.asarray(m, bool)], s)
             if k_off is not None:
                 off = k_off if off is None else off + k_off
-        print(f"[{side}] {s}: {len(d):,} rows, {len(plab):,} players, {len(ilab)} questions", flush=True)
+        season, links = season_links(plab) if equate else (None, None)
+        print(f"[{side}] {s}: {len(d):,} rows, {len(plab):,} players, {len(ilab)} questions"
+              + (f", {len(links):,} returning-player links" if equate else ""), flush=True)
         f = fit_2pl(d["y"].to_numpy(), person, item, len(plab), len(ilab), env=env,
-                    offset=off, outer=25, family=key.family[s])
+                    offset=off, outer=25, family=key.family[s], season=season, links=links)
         n = np.bincount(person, minlength=len(plab))
-        out[s] = dict(fit=f, persons=plab, items=ilab, env=elab, n=n)
+        out[s] = dict(fit=f, persons=plab, items=ilab, env=elab, n=n,
+                      generic=generic_difficulty(d, f, side))
     return out
 
 
@@ -299,12 +367,13 @@ def score_side(pa, side, fits, key, pts=None):
     return ppl.sort_values(["season", "score"], ascending=[True, False]), scale_info
 
 
-def fit_all(pa, key):
-    hit = fit_side(pa, "hitter", key)
+def fit_all(pa, key, equate=None):
+    equate = key.name in EQUATE_KEYS if equate is None else equate
+    hit = fit_side(pa, "hitter", key, equate=equate)
     # own-team defense for pitchers = opponent-team effect from the hitters' model
     offsets = {s: pd.Series(hit[s]["fit"].env["opp"], index=hit[s]["env"]["opp"])
                for s in key.defense_sections}
-    pit = fit_side(pa, "pitcher", key, offsets=offsets)
+    pit = fit_side(pa, "pitcher", key, offsets=offsets, equate=equate)
     return hit, pit
 
 
@@ -327,7 +396,7 @@ def main() -> None:
         todo = (("hitter", hit), ("pitcher", pit))
     else:
         assert args.side == "hitter" or not key.defense_sections
-        todo = ((args.side, fit_side(pa, args.side, key)),)
+        todo = ((args.side, fit_side(pa, args.side, key, equate=key.name in EQUATE_KEYS)),)
     out = {}
     for side, fits in todo:
         ppl, info = score_side(pa, side, fits, key)

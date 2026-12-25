@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 OUT = Path(__file__).resolve().parents[1] / "data" / "raw" / "affiliates.parquet"
-SPORTS = {11: "AAA", 14: "A"}
+SPORTS = {11: "AAA", 12: "AA", 14: "A"}
 
 
 def main(y0, y1):

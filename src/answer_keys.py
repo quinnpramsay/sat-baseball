@@ -12,15 +12,20 @@
             the within-class detail is skill.
   re24      Run value. One section: the change in run expectancy over the 24
             base-out states plus runs scored, summed over the PA.
-  xwoba     xwOBA OUTCOME (v9, official). One section: each PA's xwOBA (strikeout 0,
+  xwoba     xwOBA OUTCOME (v9-v10). One section: each PA's xwOBA (strikeout 0,
             walk / HBP its wOBA value, batted ball Statcast's xwOBA). One question, one
             answer, no levels.
+  woba      wOBA (v11, official for hitters AND pitchers). One section: each PA's actual
+            wOBA value from ONE fixed set of linear weights, the same in every season and at
+            every level. Needs no pitch or batted-ball tracking, so Double-A can be graded.
 
 Every key returns, per section, which PAs answer it and the answer (0/1, a
 fraction, or runs), and a `value` function that turns section predictions into
 the composite (expected wOBA, or runs per PA for re24) for one question.
 """
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 import numpy as np
@@ -222,6 +227,45 @@ def _xfip_value(pa):
     return lambda P: XFIP_LO + XFIP_SPAN * P["xfip"]
 
 
+# ---------- wOBA (v11, official): ONE section, each PA's wOBA value from fixed weights ----------
+# The SAT grades every form with the same answer key: a right answer is worth the same in any
+# year. Here that means one set of linear weights for every season and level. The weights are
+# measured, not typed in: score.build_pa takes the mean of Statcast's woba_value for each event
+# over all MLB seasons pooled and writes them to data/processed/woba_weights.json; every level
+# (Triple-A, Double-A) reads that file. Outs, strikeouts and reached-on-error are 0, as in wOBA.
+# Run environment differences between years (ball, rules) are left to the season control.
+WOBA_EVENT = {"walk": "BB", "hit_by_pitch": "HBP", "single": "1B", "double": "2B",
+              "triple": "3B", "home_run": "HR"}
+WOBA_WEIGHTS = Path(__file__).resolve().parents[1] / "data" / "processed" / "woba_weights.json"
+
+
+def measure_woba_weights(pa):
+    """{event class: mean woba_value} over the given (MLB) plate appearances."""
+    cls = pa["events"].map(WOBA_EVENT)
+    w = pa.loc[cls.notna(), "woba_value"].astype(float).groupby(cls[cls.notna()]).mean()
+    return {k: round(float(v), 4) for k, v in w.items()}
+
+
+def woba_weights():
+    return json.loads(WOBA_WEIGHTS.read_text())
+
+
+def woba_answer(pa, weights=None):
+    """Each PA's wOBA value from the fixed weights (0 for outs, strikeouts and errors)."""
+    w = weights or woba_weights()
+    return pa["events"].map(WOBA_EVENT).map(w).fillna(0.0).astype(float)
+
+
+def _woba_rows(pa, s):
+    w = woba_weights()
+    return np.ones(len(pa), bool), woba_answer(pa, w) / max(w.values())
+
+
+def _woba_value(pa):
+    top = max(woba_weights().values())
+    return lambda P: top * P["woba"]
+
+
 KEYS = {
     "true": Key("true", ["contact", "eye", "power", "hitting", "gap"],
                 {"contact": -1, "eye": 1, "power": 1, "hitting": 1, "gap": 1},
@@ -248,9 +292,12 @@ KEYS = {
                 {"xfip"}, set(), _xfip_rows, _xfip_value, "xFIP"),
     "xwoba": Key("xwoba", ["xwoba"], {"xwoba": 1}, {"xwoba": "quasi"},
                  {"xwoba"}, set(), _xwoba_rows, _xwoba_value, "xwOBA outcome"),
+    # pitchers: their own team's defense is removed (from the hitters' model), as for "true"
+    "woba": Key("woba", ["woba"], {"woba": 1}, {"woba": "quasi"},
+                {"woba"}, {"woba"}, _woba_rows, _woba_value, "wOBA"),
     "re24": Key("re24", ["re24"], {"re24": 1}, {"re24": "gauss"},
                 {"re24"}, {"re24"}, _re24_rows, _re24_value, "RE24 run value"),
 }
 TAG = {"true": "v1_true_outcomes", "contact": "v2_contact_quality",
        "expected": "v3_expected_outcomes", "re24": "v4_re24", "graded": "v5_graded_contact",
-       "xwoba": "v9_xwoba", "xfip": "v10_xfip"}
+       "xwoba": "v9_xwoba", "xfip": "v10_xfip", "woba": "v11_woba"}

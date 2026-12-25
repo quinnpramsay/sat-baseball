@@ -45,7 +45,8 @@ def split_half(pa, tag, key):
     out = {}
     for half in (0, 1):
         sub = pa[(pa["game_pk"] % 2) == half].reset_index(drop=True)
-        hit, pit = S.fit_all(sub, key)
+        # single-season fits: links to a player's other seasons would raise the split-half r
+        hit, pit = S.fit_all(sub, key, equate=False)
         for side, fits in (("hitter", hit), ("pitcher", pit)):
             ppl, _ = S.score_side(sub, side, fits, key)
             out[(side, half)] = ppl.set_index(["player_id", "season"])

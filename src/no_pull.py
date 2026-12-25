@@ -1,6 +1,7 @@
-"""Official scores (v10): one answer per plate appearance (hitters: the xwOBA outcome;
-pitchers: xFIP), no pull for complete tests, and only sections a player's own results can
-measure. (v9 graded pitchers by xwOBA allowed too.) (v8 was the same rule on Graded Contact's six
+"""Official scores (v11): one answer per plate appearance, its wOBA value from fixed weights,
+for hitters and pitchers; park and weather in the question; seasons equated through
+returning players. No pull for complete tests, and only sections a player's own results can
+measure. (v10: xwOBA outcome for hitters, xFIP for pitchers. v9 graded pitchers by xwOBA allowed too.) (v8 was the same rule on Graded Contact's six
 sections; with one section there is nothing to weight: the total is expected xwOBA.)
 
 The MLB fit (score.py) estimates every player-season with a population prior, which pulls a
@@ -42,6 +43,7 @@ import official as O
 import answer_keys as A
 import score as S
 import validate_minors as V
+from irt import conditional_prior
 from irt_bridge import score_persons
 
 SECS = lambda side: O.key(side).sections   # each test has its own answer key (official.py)
@@ -50,6 +52,7 @@ OUT = O.TAG
 V7 = "v7_graded_weighted"
 V8 = "v8_no_pull"
 V9 = "v9_official"      # v9: xwOBA outcome for both tests
+V10 = "v10_official"    # v10: xwOBA outcome (hitters), xFIP (pitchers)
 MIN_HALF = 100
 
 
@@ -58,7 +61,6 @@ def row_offsets(pa, fits, side, s):
     """Section rows and, per row, everything in the fitted model except the test-taker."""
     person_col = "batter" if side == "hitter" else "pitcher"
     item_col = "h_item" if side == "hitter" else "p_item"
-    opp_col = "fld_team" if side == "hitter" else "bat_team"
     f = fits[side][s]
     fit = f["fit"]
     d = S.section_rows(pa, s, O.key(side))
@@ -66,9 +68,9 @@ def row_offsets(pa, fits, side, s):
     iidx = pd.Index(f["items"]).get_indexer(d[item_col])
     assert (pidx >= 0).all() and (iidx >= 0).all()
     eta = -fit.d[iidx]
-    blocks = ["season", "base_out", "tto", "park", "opp"] + (["catcher", "ump"] if s in O.key(side).ump_sections else [])
-    for b in blocks:
-        ix = pd.Index(f["env"][b]).get_indexer(d[opp_col if b == "opp" else b])
+    cols = S.env_cols(O.key(side), s, side, pa)
+    for b in f["env"]:
+        ix = pd.Index(f["env"][b]).get_indexer(d[cols[b]])
         assert (ix >= 0).all()
         eta = eta + fit.env[b][ix]
     if side == "pitcher" and s in O.key(side).defense_sections:  # own defense, from the hitters' model
@@ -99,7 +101,20 @@ def rescore_side(pa, fits, side, check=True):
         y, eta, pidx, half = row_offsets(pa, fits, side, s)
         n = len(persons)
         complete = persons.map(npa).to_numpy() >= S.COMPLETE
-        if check:
+        equated = fit.links is not None and len(fit.links) > 0
+        # where "average" is: the player's own season's average on an equated fit (score.EQUATE_KEYS)
+        centre = fit.season_mean[fit.person_season] * a if equated else np.zeros(n)
+        if check and equated:
+            # equated fit (irt.py): each player's prior is his season's average and his linked
+            # seasons. Given those, the rebuild must reproduce every player.
+            t_fit = fit.theta * a
+            pm, psd = conditional_prior(fit)
+            t0, _ = score_persons(y, eta, pidx, n, pm * a, psd * a, phi=fit.phi, iters=60)
+            err = np.abs(t0 - t_fit) / a
+            print(f"[{side}] {s}: rebuild reproduces the equated fit (max |diff| {err.max():.4f} sd, "
+                  f"99th pct {np.quantile(err, .99):.4f})", flush=True)
+            assert np.quantile(err, .99) < 0.025 and err.max() < 0.05
+        elif check:
             # The fit updates its prior sd and (within) its dispersion phi after its last pass and
             # stops at L-BFGS tolerance, so its abilities sit at a slightly different prior than
             # the reported one (by -2% to +6%). Recover the prior it effectively used, from its
@@ -114,12 +129,15 @@ def rescore_side(pa, fits, side, check=True):
             print(f"[{side}] {s}: rebuild reproduces the fit (effective prior sd {s_eff / a:.3f} x reported; "
                   f"max |diff| {err.max():.4f} sd, 99th pct {np.quantile(err, .99):.4f})", flush=True)
             assert np.quantile(err, .99) < 0.025 and err.max() < 0.05
-        t, se = score_persons(y, eta, pidx, n, 0.0, np.where(complete, S.NO_PULL_SD * a, a), phi=fit.phi, iters=60)
-        full[s] = pd.DataFrame({"th": np.where(complete, t / a, fit.theta),
-                                "se": np.where(complete, se / a, fit.se)}, index=persons)
+        t, se = score_persons(y, eta, pidx, n, centre, np.where(complete, S.NO_PULL_SD * a, a), phi=fit.phi, iters=60)
+        # incomplete tests: as fitted, or on an equated fit pulled toward their season's
+        # average only (the links set each season's level; other seasons do not move a score)
+        th_inc, se_inc = (t / a, se / a) if equated else (fit.theta, fit.se)
+        full[s] = pd.DataFrame({"th": np.where(complete, t / a, th_inc),
+                                "se": np.where(complete, se / a, se_inc)}, index=persons)
         for h in (0, 1):
             m = half == h
-            th_h, se_h = score_persons(y[m], eta[m], pidx[m], n, 0.0, S.NO_PULL_SD * a, phi=fit.phi, iters=60)
+            th_h, se_h = score_persons(y[m], eta[m], pidx[m], n, centre, S.NO_PULL_SD * a, phi=fit.phi, iters=60)
             ok = persons.map(nhalf[h]).fillna(0).to_numpy() >= MIN_HALF
             halves[(s, h)] = pd.DataFrame({"th": np.where(ok, th_h / a, np.nan), "se": np.where(ok, se_h / a, np.nan)},
                                           index=persons)
@@ -235,9 +253,13 @@ def next_season(mlb, fits, side, tables, official_table):
 
 
 def main():
+    # keep the last v10 test results for comparison: no_pull_tests.json is overwritten below
+    prev, f10 = RES / "no_pull_tests.json", RES / "no_pull_tests_v10.json"
+    if prev.exists() and "version" not in json.loads(prev.read_text()) and not f10.exists():
+        prev.rename(f10)
     pa = pd.read_parquet(PROC / "pa.parquet")
     fits = O.load_fits()
-    spec, tests = {}, {"section_test": {}, "weights": {}, "next_season": [], "spread": {}}
+    spec, tests = {}, {"version": "v11", "section_test": {}, "weights": {}, "next_season": [], "spread": {}}
     for side in ("hitter", "pitcher"):
         good = 1 if side == "hitter" else -1
         full, halves = rescore_side(pa, fits, side)
@@ -271,12 +293,14 @@ def main():
         sp["coef"] = dict(zip(feat, np.round(w, 6).tolist()))
         h7 = pd.read_csv(RES / f"halves_{V7}.csv")
         h7 = h7[(h7["side"] == side) & (h7["pa_a"] >= MIN_HALF) & (h7["pa_b"] >= MIN_HALF)]
-        f8, f9 = RES / "no_pull_tests_v8.json", RES / "no_pull_tests_v9.json"   # kept for comparison (optional)
+        f8, f9, f10 = (RES / f"no_pull_tests_v{v}.json" for v in (8, 9, 10))   # kept for comparison (optional)
         t8 = json.loads(f8.read_text())["weights"][side] if f8.exists() else {"split_half_r_v8": None}
         t9 = json.loads(f9.read_text())["weights"][side] if f9.exists() else {"split_half_r": None}
+        t10 = json.loads(f10.read_text())["weights"][side] if f10.exists() else {"split_half_r": None}
         tests["weights"][side] = dict(coef=sp["coef"], leave_one_season_out=loso, examples=n_ex,
                                       split_half_r=round(rel, 3), halves=int(len(d)),
                                       split_half_r_v8=t8["split_half_r_v8"], split_half_r_v9=t9["split_half_r"],
+                                      split_half_r_v10=t10["split_half_r"],
                                       split_half_r_v7=round(float(h7["score_a"].corr(h7["score_b"])), 3))
         d.assign(side=side).to_csv(RES / f"halves_{OUT}_{side}.csv", index=False)
         print(side, "weights", sp["coef"], "split-half r", round(rel, 3), flush=True)
@@ -305,8 +329,8 @@ def main():
 
         p7 = pd.read_csv(RES / f"{side}s_{V7}.csv")
         old = lambda t: pd.read_csv(RES / f"{side}s_{t}.csv") if (RES / f"{side}s_{t}.csv").exists() else p7
-        p8, p9 = old(V8), old(V9)
-        vers = {"v7": p7, "v8": p8, "v9": p9, "v10": prep}
+        p8, p9, p10 = old(V8), old(V9), old(V10)
+        vers = {"v7": p7, "v8": p8, "v9": p9, "v10": p10, "v11": prep}
         j = p7[["player_id", "season", "name", "pa"]]
         for v, t in vers.items():
             j = j.merge(t[["player_id", "season", "score"]].rename(columns={"score": f"score_{v}"}), on=["player_id", "season"])
@@ -315,18 +339,19 @@ def main():
             m = (j["pa"] >= lo) & (j["pa"] < hi)
             spread[f"{lo}-{hi if hi < 10_000 else ''}"] = dict(
                 n=int(m.sum()), **{f"sd_{v}": round(float(j.loc[m, f"score_{v}"].std()), 1) for v in vers},
-                at_0_or_1000_v10=int(((j.loc[m, "score_v10"] <= 0) | (j.loc[m, "score_v10"] >= 1000)).sum()),
-                r_v9_v10=round(float(j.loc[m, "score_v9"].corr(j.loc[m, "score_v10"])), 3))
+                at_0_or_1000_v11=int(((j.loc[m, "score_v11"] <= 0) | (j.loc[m, "score_v11"] >= 1000)).sum()),
+                r_v10_v11=round(float(j.loc[m, "score_v10"].corr(j.loc[m, "score_v11"])), 3))
         tests["spread"][side] = spread
         print(side, json.dumps(spread), flush=True)
-        c = j[j["pa"] >= S.COMPLETE].assign(diff=lambda x: x["score_v10"] - x["score_v9"])
+        c = j[j["pa"] >= S.COMPLETE].assign(diff=lambda x: x["score_v11"] - x["score_v10"])
         print(c.reindex(c["diff"].abs().sort_values(ascending=False).index).head(8).to_string(index=False), flush=True)
 
         # for the testing page: every version predicting the next season
-        off = f"v10 (official): {'xwOBA outcome' if side == 'hitter' else 'xFIP'}, no pull at 100+"
+        off = "v11 (official): wOBA, park and weather in the question, seasons equated, no pull at 100+"
         res = next_season(pa, fits, side, {"v7: Graded Contact, six sections, pulled": p7,
                                            "v8: Graded Contact, kept sections, no pull at 100+": p8,
                                            "v9: xwOBA outcome for both, no pull at 100+": p9,
+                                           f"v10: {'xwOBA outcome' if side == 'hitter' else 'xFIP'}, no pull at 100+": p10,
                                            off: prep}, off)
         tests["next_season"] += res
         for r in res:

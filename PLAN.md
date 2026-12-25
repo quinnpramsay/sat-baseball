@@ -18,11 +18,20 @@ the player happened to get.
 | Small samples | everyone is scored; < 100 PA/BF flagged "incomplete test"; pitchers' own PAs excluded |
 | Archetype features | hand, height, release height, release side, extension, arm angle, pitch mix, velo, spin, movement |
 
+## Decisions (v11, 2026-12-25)
+
+| Question | Decision |
+|---|---|
+| Answer key | **wOBA** for hitters and pitchers, one fixed set of weights (MLB 2021-26 pooled) for every season and level |
+| Question | archetype + park (venue, all seasons) + temperature + wind (+ humidity if supplied) |
+| Across years | seasons equated through returning players (consecutive seasons linked in the fit) |
+| Across levels | MLB, Triple-A and Double-A in one bridge model; Double-A from Stats API play-by-play |
+
 ## Pipeline
 
 | Step | Script | What it does |
 |---|---|---|
-| 0 | `src/download.py`, `src/players.py`, `src/umpires.py` | Statcast pitch data, player bios, home-plate umpires |
+| 0 | `src/download.py`, `src/players.py`, `src/umpires.py`, `src/weather.py` | Statcast pitch data, player bios, home-plate umpires, park and game weather |
 | 0 | `src/prepare.py` | one slim pitch table; pitch families; drops position players pitching |
 | 1 | `src/archetypes.py` | pitcher archetypes = hitters' questions |
 | 1 | `src/batter_archetypes.py` | batter archetypes = pitchers' questions |
