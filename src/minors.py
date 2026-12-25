@@ -40,9 +40,17 @@ on held-out bridge players and call-ups). Bridge players therefore get a Triple-
 can be checked against their MLB score. The composite, section weights and 0-1000 scale are
 the MLB ones, unchanged.
 
-Only Triple-A (2022-) is linked. Savant's Statcast tracking covers Triple-A and the Single-A
-Florida State League only; Double-A and High-A are untracked, so the Single-A data (thinly
-bridged, with a gap below Triple-A) is left out.
+Triple-A (2022-) and Double-A are linked. Double-A has no pitch tracking (Savant covers
+Triple-A and the Single-A Florida State League only), but the wOBA answer key needs only how
+each plate appearance ended, which the MLB Stats API play-by-play has (download_aa.py).
+Double-A opponents have no archetype from their own data: a pitcher (hitter) who was tracked
+in Triple-A or MLB that season keeps that archetype; anyone else is asked the "average
+question" for his hand (score.generic_difficulty), and his own difficulty (the opponent
+block) does the rest. Double-A is tied to the scale through players who also played in
+Triple-A or MLB that season, so it is linked AA -> AAA -> MLB in one model.
+
+Park and weather: each minor-league park has its own effect (estimated here); temperature
+and wind keep their MLB values (the same physics at every level).
 
 Writes results/{side}s_minors_{TAG}.csv and data/processed/bridge_{TAG}.pkl.
 Usage: python src/minors.py [--rebuild-pa]     (validation: src/validate_minors.py)
@@ -54,25 +62,32 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+import download_aa
 import official as O
 import score as S
 from answer_keys import CLASS_OF, KEYS, TAG, _class_logit
+from irt import likelihood_part
 from irt_bridge import Block, fit_bridge, score_persons
 from prepare_minors import bios
+from weather import add_question_features
 
 ROOT = Path(__file__).resolve().parents[1]
 PROC, RES = ROOT / "data" / "processed", ROOT / "results"
-OUT_TAG = "minors_v10"               # answer keys and MLB fits per test: official.key / load_fits
+OUT_TAG = "minors_v11"               # answer keys and MLB fits per test: official.key / load_fits
 MLB_OFFICIAL = O.TAG                 # official MLB scores (no_pull.py): percentiles are against these
-MINOR_LEVELS = ["AAA"]
+MINOR_LEVELS = ["AAA", "AA"]
+UNTRACKED = {"AA"}                   # no pitch tracking: archetypes borrowed, else the average question
 LEVELS = ["MLB"] + MINOR_LEVELS
-LEVEL_NAME = {"AAA": "Triple-A", "MLB": "MLB"}
-TAU_M = {"lvl": 1.0, "park": 0.15, "opp_team": 0.15, "catcher": 0.15, "ump": 0.10}
+LEVEL_NAME = {"AAA": "Triple-A", "AA": "Double-A", "MLB": "MLB"}
+TAU_M = {"lvl": 1.0, "park": 0.15, "opp_team": 0.15, "def_team": 0.15, "catcher": 0.15, "ump": 0.10}
+SHARED_ENV = {"season", "base_out", "tto", "temp", "wind", "humid"}   # MLB values used at every level
+NO_TRACKING_KEYS = {"woba"}          # answer keys that grade a PA without batted-ball tracking
 # Players' priors: the average of their level AND age. A 22-year-old in Triple-A is usually a
 # prospect, a 30-year-old usually is not; call-ups are picked partly on things the test cannot
 # see, and age carries much of that. Band edges (season age, as of June 30):
-AGE_EDGES = {"AAA": [22, 23, 24, 25, 26, 27, 29]}   # <=22, 23 ... 28-29, 30+
-DEFAULT_AGE = {"AAA": 25}
+AGE_EDGES = {"AAA": [22, 23, 24, 25, 26, 27, 29],   # <=22, 23 ... 28-29, 30+
+             "AA": [21, 22, 23, 24, 25, 26, 28]}    # <=21, 22 ... 27-28, 29+
+DEFAULT_AGE = {"AAA": 25, "AA": 23}
 # "rule": complete tests unpulled, incomplete pulled toward the MLB average (as in MLB).
 # Chosen 2026-12-15; the MLB prior for incomplete tests from the bridge-player tests.
 OFFICIAL_PRIOR = "rule"
@@ -125,6 +140,10 @@ def build_pa_minors() -> pd.DataFrame:
     p = pd.read_parquet(PROC / "pitches_minors.parquet", columns=cols)
     p = p[p["level"].isin(MINOR_LEVELS)]
     pa = p[p["events"].notna()].copy()
+    aa = download_aa.load()          # Double-A: play-by-play, already one row per PA
+    if "AA" in MINOR_LEVELS and len(aa):
+        pa = pd.concat([pa, aa[[c for c in cols if c in aa]]], ignore_index=True)
+    print("minor-league PAs by level:", pa["level"].value_counts().to_dict())
     pa["outcome"] = pa["events"].map(S.OUTCOME)
     pa = pa[pa["outcome"].notna()]
     pa["lsa"] = pa["launch_speed_angle"].astype(float)
@@ -136,6 +155,7 @@ def build_pa_minors() -> pd.DataFrame:
     b_arch = pd.read_parquet(PROC / "batter_archetypes_minors.parquet")[["batter", "game_year", "archetype", "bats"]]
     pa = pa.merge(pa_arch.rename(columns={"archetype": "p_arch"}), on=["pitcher", "game_year"], how="left")
     pa = pa.merge(b_arch.rename(columns={"archetype": "b_arch"}), on=["batter", "game_year"], how="left")
+    pa = borrow_archetypes(pa)
 
     b, _ = bios()
     pos = b.set_index(["player_id", "season"])["position"]
@@ -146,19 +166,21 @@ def build_pa_minors() -> pd.DataFrame:
     # xwOBA needs exit velocity and launch angle. In 2022 only the Pacific Coast League
     # parks and Charlotte had batted-ball tracking: the other games have pitches but no EV/LA
     # and cannot be graded, so they are left out (as is any later game without tracking).
-    bip = pa["outcome"].isin(["HR", "1B", "2B", "3B", "OUT"])
-    tracked = pa.loc[bip].assign(t=pa.loc[bip, "lsa"].notna()).groupby("game_pk")["t"].mean()
-    ok = pa["game_pk"].map(tracked).fillna(0) >= 0.5
-    print(f"games without batted-ball tracking dropped: {(tracked < 0.5).sum():,} "
-          f"({(~ok).sum():,} PAs; by season {pa.loc[~ok, 'game_year'].value_counts().sort_index().to_dict()})")
-    pa = pa[ok]
+    # The wOBA key needs no tracking, so then every game counts, Double-A included.
+    if not set(O.KEY_NAME.values()) <= NO_TRACKING_KEYS:
+        bip = pa["outcome"].isin(["HR", "1B", "2B", "3B", "OUT"])
+        tracked = pa.loc[bip].assign(t=pa.loc[bip, "lsa"].notna()).groupby("game_pk")["t"].mean()
+        ok = pa["game_pk"].map(tracked).fillna(0) >= 0.5
+        print(f"games without batted-ball tracking dropped: {(tracked < 0.5).sum():,} "
+              f"({(~ok).sum():,} PAs; by season {pa.loc[~ok, 'game_year'].value_counts().sort_index().to_dict()})")
+        pa = pa[ok]
 
     ump = pd.read_parquet(ROOT / "data" / "raw" / "umpires_minors.parquet")
     pa = pa.merge(ump, on="game_pk", how="left")
+    pa = add_question_features(pa, level_col="level")   # park (per level, every season), temp, wind
     yr = pa["game_year"].astype(str)
     lv = pa["level"] + ":"
     top = pa["inning_topbot"] == "Top"
-    pa["park"] = lv + pa["home_team"] + yr
     pa["fld_team"] = lv + np.where(top, pa["home_team"], pa["away_team"]) + yr
     pa["bat_team"] = lv + np.where(top, pa["away_team"], pa["home_team"]) + yr
     pa["catcher"] = lv + pa["fielder_2"].astype("Int64").astype(str) + "_" + yr
@@ -172,6 +194,29 @@ def build_pa_minors() -> pd.DataFrame:
     switch = pa["b_arch"].str.startswith("BS")
     pa["p_item"] = np.where(switch, pa["b_arch"], pa["b_arch"] + "|" + pa["p_throws"])
     return pa.reset_index(drop=True)
+
+
+def borrow_archetypes(pa):
+    """Untracked levels (Double-A): an opponent tracked in Triple-A or MLB that season keeps
+    that archetype; anyone else gets the average question for his hand ('R?', 'B?')."""
+    un = pa["level"].isin(UNTRACKED).to_numpy()
+    if not un.any():
+        return pa
+    pa = pa.copy()
+    for col, who, files in (("p_arch", "pitcher", ("pitcher_archetypes_minors", "pitcher_archetypes")),
+                            ("b_arch", "batter", ("batter_archetypes_minors", "batter_archetypes"))):
+        for f in files:
+            if not (PROC / f"{f}.parquet").exists():
+                continue
+            t = pd.read_parquet(PROC / f"{f}.parquet")[[who, "game_year", "archetype"]].drop_duplicates([who, "game_year"])
+            got = pa[[who, "game_year"]].merge(t, on=[who, "game_year"], how="left")["archetype"].to_numpy()
+            fill = un & pa[col].isna().to_numpy()
+            pa.loc[fill, col] = got[fill]
+        miss = un & pa[col].isna().to_numpy()
+        pa.loc[miss, col] = (pa.loc[miss, "p_throws"].astype(str) + "?") if col == "p_arch" else "B?"
+        print(f"untracked levels, {col}: {(un & ~miss).sum():,} PAs with a borrowed archetype, "
+              f"{miss.sum():,} with the average question")
+    return pa
 
 
 def load():
@@ -209,23 +254,47 @@ def item_index(items, keys):
     return ix
 
 
-def fixed_offset(d, f, side, s, is_mlb, class_L):
-    """Everything calibrated on MLB: -difficulty + season + base-out + tto (+ MLB env on MLB rows)."""
-    fit, env = f["fit"], f["env"]
+def question_difficulty(d, f, side):
+    """MLB difficulty of each row's question; an opponent with no archetype (untracked level)
+    gets the average question for his hand. Returns (difficulty, found)."""
     item_col = "h_item" if side == "hitter" else "p_item"
     ix = item_index(f["items"], d[item_col].to_numpy())
-    off = -fit.d[ix]
-    for b in ("season", "base_out", "tto"):
-        off = off + lookup(env[b], fit.env[b], d[b])
-    opp_col = "fld_team" if side == "hitter" else "bat_team"
-    blocks = {"park": "park", "opp": opp_col}
-    if s in O.key(side).ump_sections:
-        blocks.update(catcher="catcher", ump="ump")
-    for b, col in blocks.items():
-        off = off + np.where(is_mlb, lookup(env[b], fit.env[b], d[col]), 0.0)
+    diff = f["fit"].d[np.where(ix < 0, 0, ix)]
+    miss = np.flatnonzero(ix < 0)
+    gen = pd.Series([S.generic_label(i, side, t) for i, t in zip(d[item_col].to_numpy()[miss],
+                                                                 d["p_throws"].to_numpy()[miss])], dtype=object)
+    gen = gen.map(f.get("generic", {})).to_numpy(dtype=float)
+    found = ix >= 0
+    found[miss] = ~np.isnan(gen)
+    diff[miss[~np.isnan(gen)]] = gen[~np.isnan(gen)]
+    return diff, found
+
+
+def fixed_offset(d, f, side, s, is_mlb, class_L, defense=None):
+    """Everything calibrated on MLB: -difficulty + season + base-out + tto + temperature and
+    wind (every row) + park, opposing team, catcher, umpire (MLB rows only) + pitchers' own
+    MLB defense (MLB rows; `defense`: fielding team -> effect, from the hitters' model)."""
+    fit, env = f["fit"], f["env"]
+    diff, ok = question_difficulty(d, f, side)
+    off = -diff
+    cols = S.env_cols(O.key(side), s, side)
+    cols.setdefault("humid", "humid")
+    for b in env:
+        e = lookup(env[b], fit.env[b], d[cols[b]])
+        off = off + (e if b in SHARED_ENV else np.where(is_mlb, e, 0.0))
+    if defense is not None:
+        off = off + np.where(is_mlb, d["fld_team"].map(defense).fillna(0).to_numpy(), 0.0)
     if s == "within":  # start each ball at the MLB class average (Graded Contact layer 2)
         off = off + d["lsa"].map(CLASS_OF).map(class_L).fillna(0).to_numpy()
-    return off, ix >= 0
+    return off, ok
+
+
+def mlb_defense(fits, side, s):
+    """Pitchers' defense sections: fielding team -> its effect in the hitters' model."""
+    if side != "pitcher" or s not in O.key(side).defense_sections:
+        return None
+    h = fits["hitter"][s]
+    return pd.Series(h["fit"].env["opp"], index=h["env"]["opp"])
 
 
 def calibrate(mlb, mi, fits, side, s, holdout=frozenset(), verbose=True):
@@ -258,7 +327,7 @@ def calibrate(mlb, mi, fits, side, s, holdout=frozenset(), verbose=True):
     d = pd.concat([d_ml, d_mi], ignore_index=True)
     is_mlb = (d["level"] == "MLB").to_numpy()
 
-    off, ok = fixed_offset(d, f, side, s, is_mlb, class_L)
+    off, ok = fixed_offset(d, f, side, s, is_mlb, class_L, defense=mlb_defense(fits, side, s))
     # MLB rows: the test-taker is fixed at his MLB score (he is part of the calibrated test)
     th_mlb = pd.Series(f["fit"].theta * a, index=pd.Index(f["persons"]).astype(str))
     off = off + np.where(is_mlb, d["pkey"].map(th_mlb).fillna(0).to_numpy(), 0.0)
@@ -276,11 +345,12 @@ def calibrate(mlb, mi, fits, side, s, holdout=frozenset(), verbose=True):
     mi_main = (d.loc[~is_mlb].groupby("pkey")["level"].agg(lambda x: x.value_counts().idxmax())
                .reindex(persons).to_numpy(dtype=object))
     age = ages()(persons)
-    th_std = pd.Series(f["fit"].theta, index=pd.Index(f["persons"]).astype(str))
-    se_std = pd.Series(f["fit"].se, index=pd.Index(f["persons"]).astype(str))
-    t, sd_ = th_std.reindex(persons).to_numpy(), se_std.reindex(persons).to_numpy()
-    prec_lik = np.clip(1 / sd_ ** 2 - 1, 0, None)            # MLB likelihood only (prior removed)
-    mean_lik = np.where(prec_lik > 1e-9, t / sd_ ** 2 / np.where(prec_lik > 1e-9, prec_lik, 1), 0)
+    # MLB likelihood only (prior removed, including an equated fit's links to other seasons)
+    m_lik, p_lik = likelihood_part(f["fit"])
+    idx = pd.Index(f["persons"]).astype(str).get_indexer(persons)
+    t = np.where(idx >= 0, m_lik[np.where(idx < 0, 0, idx)], np.nan)
+    mean_lik = np.nan_to_num(t)
+    prec_lik = np.where(idx >= 0, p_lik[np.where(idx < 0, 0, idx)], 0.0)
     has = ~np.isnan(t) & ~persons.isin(list(holdout))
     target = np.where(has, a * mean_lik, 0.0)
     prec = np.where(has, prec_lik / a ** 2, 0.0)
@@ -302,6 +372,8 @@ def calibrate(mlb, mi, fits, side, s, holdout=frozenset(), verbose=True):
     labels = {"person": persons, "opp": opps_ix}
     opp_team = "fld_team" if side == "hitter" else "bat_team"
     extra = {"lvl": "lvl", "park": "park", "opp_team": opp_team}
+    if mlb_defense(fits, side, s) is not None:   # pitchers: their own minor-league defense
+        extra["def_team"] = "fld_team"
     if s in O.key(side).ump_sections:
         extra.update(catcher="catcher", ump="ump")
     for b, col in extra.items():
@@ -320,7 +392,7 @@ def calibrate(mlb, mi, fits, side, s, holdout=frozenset(), verbose=True):
             m = blk.idx >= 0
             rest[m] += fit.effect[b][blk.idx[m]]
     return dict(fit=fit, labels=labels, a=a, rows=d[["pkey", "okey", "level", "y"]].assign(rest=rest, gpk=d["game_pk"].to_numpy()),
-                is_mlb=is_mlb)
+                is_mlb=is_mlb, mlb_mean=S.season_means(f))
 
 
 # ---------------------------------------------------------------- scoring
@@ -348,12 +420,14 @@ def score_side(mi, cal, side, prior=OFFICIAL_PRIOR, sections=None):
                 if m.any():
                     w = np.bincount(grp[m], people["pa"].to_numpy()[m], len(fit.mean["person"]))
                     pm = np.where(m, np.sum(w * fit.mean["person"]) / w.sum(), pm)
+        # the MLB average of that season (0 unless the MLB fit equates seasons)
+        mlb_avg = a * people["season"].map(c.get("mlb_mean", {})).fillna(0.0).to_numpy(float)
         if prior == "flat":
-            pm, psd = np.zeros(len(people)), np.full(len(people), S.NO_PULL_SD * a)
+            pm, psd = mlb_avg, np.full(len(people), S.NO_PULL_SD * a)
         elif prior == "mlb":
-            pm, psd = np.zeros(len(people)), np.full(len(people), a)
+            pm, psd = mlb_avg, np.full(len(people), a)
         elif prior == "rule":
-            pm = np.zeros(len(people))
+            pm = mlb_avg
             psd = np.where(people["pa"].to_numpy() >= S.COMPLETE, S.NO_PULL_SD * a, a)
         eff, se = score_persons(r["y"].to_numpy(), r["rest"].to_numpy(), ix, len(people), pm, psd, phi=fit.phi)
         people[f"th_{s}"] = eff / a
@@ -374,12 +448,23 @@ def finish(mlb, fits, people, side):
         ba = pd.read_parquet(PROC / "batter_archetypes_minors.parquet")[["batter", "game_year", "bats", "archetype", "name"]]
         ba = ba.rename(columns={"batter": "player_id", "game_year": "season", "archetype": "batter_type"})
         people = people.merge(ba, on=["player_id", "season"], how="left")
-        people["bats"] = people["bats"].fillna("R")
     else:
         pa_ = pd.read_parquet(PROC / "pitcher_archetypes_minors.parquet")[["pitcher", "game_year", "p_throws", "archetype", "name"]]
         pa_ = pa_.rename(columns={"pitcher": "player_id", "game_year": "season", "archetype": "pitcher_type",
                                   "p_throws": "throws"})
         people = people.merge(pa_, on=["player_id", "season"], how="left")
+    # untracked levels (Double-A): players with no archetype row get name and hands from bios
+    b, any_season = bios()
+    bio = pd.concat([b, any_season]).drop_duplicates(["player_id", "season"]).set_index(["player_id", "season"])
+    any_bio = any_season.set_index("player_id")
+    keys = pd.MultiIndex.from_arrays([people["player_id"], people["season"]])
+    for col, src in (("name", "name"), ("bats", "bats"), ("throws", "throws")):
+        if col in people:
+            v = pd.Series(bio[src].reindex(keys).to_numpy(), index=people.index)
+            v = v.fillna(people["player_id"].map(any_bio[src]))
+            people[col] = people[col].fillna(v)
+    if side == "hitter":
+        people["bats"] = people["bats"].fillna("R")
     # the official rule, exactly as for MLB scores: dropped sections count as average, then
     # the learned total and the 0-1000 scale (official.py; spec built by no_pull.py)
     people = O.prepare(people, side)

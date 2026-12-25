@@ -54,12 +54,12 @@ def row_eta(rows, fits, side, th):
         item_col = "h_item" if side == "hitter" else "p_item"
         ix = M.item_index(f["items"], rows[item_col].to_numpy())
         eta = fit.a[0] * th[s] - fit.d[np.where(ix < 0, 0, ix)]
-        opp_col = "fld_team" if side == "hitter" else "bat_team"
-        cols = {"season": "season", "base_out": "base_out", "tto": "tto", "park": "park", "opp": opp_col}
-        if s in O.key(side).ump_sections:
-            cols.update(catcher="catcher", ump="ump")
-        for b, c in cols.items():
-            eta = eta + M.lookup(env[b], fit.env[b], rows[c])
+        cols = S.env_cols(O.key(side), s, side, rows)
+        for b in env:
+            eta = eta + M.lookup(env[b], fit.env[b], rows[cols[b]])
+        dfn = M.mlb_defense(fits, side, s)
+        if dfn is not None:   # pitchers: their own team's defense, from the hitters' model
+            eta = eta + rows["fld_team"].map(dfn).fillna(0).to_numpy()
         out[s] = eta
     return out
 

@@ -1,11 +1,12 @@
 #!/bin/zsh
-# Triple-A on the MLB scale (needs the MLB pipeline, ./run.sh, done first).
+# Triple-A and Double-A on the MLB scale (needs the MLB pipeline, ./run.sh, done first).
 # Download (~1 hour) -> bios, umpires, affiliates -> archetypes -> bridge calibration and scores
 # -> validation (~1.5 hours) -> site data and testing page.
 set -e
 cd "$(dirname "$0")/src"
 PY=../.venv/bin/python
 $PY download_minors.py 2022 2026
+$PY download_aa.py 2022 2026     # Double-A play-by-play (no tracking; graded by wOBA)
 $PY players.py 2021 2026 --minors
 $PY umpires.py 2021 2026 --minors
 $PY affiliates.py 2021 2026

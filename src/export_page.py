@@ -11,8 +11,9 @@ OUT = ROOT / "web" / "data"
 from answer_keys import KEYS, TAG
 
 import official as O
-OFFICIAL = O.KEY_NAME  # the answer keys: xwOBA outcome (hitters), xFIP (pitchers)
-SCORES = O.TAG  # official: xwOBA outcome, no pull for complete tests (no_pull.py)
+OFFICIAL = O.KEY_NAME  # the answer keys: wOBA from fixed weights (hitters and pitchers)
+SCORES = O.TAG  # official: wOBA, park and weather in the question, seasons equated, no pull (no_pull.py)
+STAT = {"woba": "wOBA", "xwoba": "xwOBA", "xfip": "xFIP"}   # what the total is, per answer key
 
 
 def iv(x):
@@ -116,7 +117,7 @@ def teams(tag, tp):
     print(sum(len(v) for v in seasons.values()), "team-seasons", (OUT / "teams.json").stat().st_size // 1024, "KB")
 
 
-MINORS = "minors_v10"  # Triple-A scores on the MLB scale (minors.py)
+MINORS = "minors_v11"  # Triple-A and Double-A scores on the MLB scale (minors.py)
 
 
 def season_age(ids, seasons):
@@ -259,7 +260,7 @@ def scale(tag=SCORES):
             if O.KEY_NAME[side] == "xfip":   # xFIP weight per batter faced -> xFIP on the ERA scale
                 a, b = a * A.BF_PER_IP + A.C_FIP, b * A.BF_PER_IP
                 out[side[0]]["pts_xfip_010"] = round(0.10 / abs(b))
-            out["conv"][side[0]] = {"stat": "xFIP" if O.KEY_NAME[side] == "xfip" else "xwOBA", "a": a, "b": b}
+            out["conv"][side[0]] = {"stat": STAT.get(O.KEY_NAME[side], O.KEY_NAME[side]), "a": a, "b": b}
         # effective share of each kept section in the total (per sd of section score, regulars)
         df = pd.read_csv(RES / f"{side}s_{tag}.csv")
         r = df[df["pa"] >= 300]

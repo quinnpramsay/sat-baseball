@@ -3,7 +3,10 @@
 **Live site: https://quinnpramsay.github.io/sat-baseball/**
 
 An SAT-style rating for every MLB hitter and pitcher, 2021–2026, on a 0–1000 scale, plus
-Triple-A players on the same scale, linked through bridge players.
+Triple-A and Double-A players on the same scale, linked through bridge players.
+
+> **v11 is in the code but not yet run.** The site and the tables below still show v10 until
+> `./run.sh` and `./run_minors.sh` are rerun. See [v11](#v11-official-woba-park-and-weather-in-the-question-one-scale-across-years-and-levels).
 
 The SAT doesn't count right answers. It uses **item response theory (IRT)**: every
 question has a measured difficulty, and your score is the ability that best explains
@@ -14,8 +17,10 @@ comparable scores. This project applies the same idea to baseball:
 |---|---|
 | Test-taker | Hitter (or pitcher) |
 | Question | A plate appearance against a pitcher **archetype** (or, for pitchers, a hitter archetype), not one specific opponent |
-| Different test forms | Different schedules, parks, teams and situations |
-| Answer key | Hitters: **the xwOBA outcome**, each PA's xwOBA. Pitchers: **xFIP**, each PA's xFIP weight (below) |
+| Different test forms | Different schedules, teams and situations |
+| Where and when the question is asked | The park, the temperature and the wind (v11): part of the question |
+| Answer key | **wOBA** (v11), each PA's wOBA value from one fixed set of weights, for hitters and pitchers |
+| Same score in any year | Seasons equated through players who play in both (v11) |
 | Sections | One: the answer is a single number, no levels |
 | Score range | Score ± one standard error |
 
@@ -41,7 +46,76 @@ comparable scores. This project applies the same idea to baseball:
 5. **Scoring rule.** No pull toward the average once a test is complete (100+ PA/BF).
    Under 100 the score keeps the pull and the site shows it in grey. See below.
 
-## The answer keys (v10, official): xwOBA for hitters, xFIP for pitchers
+## v11 (official): wOBA, park and weather in the question, one scale across years and levels
+
+Three changes. Each one follows the SAT idea: the same answers should give the same score,
+whatever year it is, wherever the test was taken, and whichever level it was taken at.
+
+**1. The answer is wOBA.** Every plate appearance, for hitters and for pitchers, is graded by
+its wOBA value (`answer_keys.py` key `woba`). The weights are the same in every season and at
+every level, the way the SAT uses one answer key for every form. They are measured, not typed
+in: `score.py` takes the average of Statcast's wOBA value for each event (walk, HBP, single,
+double, triple, home run) over all MLB seasons pooled, and saves them to
+`data/processed/woba_weights.json`. Outs, strikeouts and errors are 0. Changes in the run
+environment from year to year (the ball, rule changes) belong to the season control, not
+the answer key. For pitchers, their own team's defense is removed (taken from the hitters'
+model), because actual wOBA depends on the fielders behind them. The total score is the
+expected wOBA per PA on the standard test.
+
+**2. Park and weather are part of the question.** A question used to be an opponent archetype.
+Now it is an archetype asked in a park, at a temperature, in a wind (`src/weather.py`):
+
+* **Park**: the ballpark (Stats API venue), the same in every season, so a park has one factor
+  across years. Minor-league parks are estimated in the minor-league model.
+* **Temperature**: game-time, in 10-degree bins (under 50, 50s, ..., 90+).
+* **Wind**: how hard it blows out to center (+) or in (−). Toward a corner counts 70%. Bins: in
+  10+ mph, in 5–9, calm or across, out 5–9, out 10+.
+* **Indoor** games (dome or roof closed) get their own level for temperature and wind.
+* **Humidity**: the Stats API does not report it. If you add a `humidity` column (percent) to
+  `data/raw/weather.parquet`, it becomes a fourth feature automatically.
+* A game with no weather report gets "unknown", estimated like any other level.
+
+Each feature's effect is estimated, then set to neutral, so every player is scored in the
+average park on an average day. Temperature and wind keep their MLB effects at every level
+(the same physics); each minor-league park has its own effect.
+
+**3. One scale across years.** Before v11, every season's average player was pulled to the
+same point. That assumes the 2021 league and the 2026 league are equally good, and puts any
+real change into the "season" control. v11 equates seasons through **returning players**
+(`irt.py`, `score.EQUATE_KEYS`): a player's two consecutive seasons are linked, so how the
+returning players compare from one year to the next sets each season's level. This is
+common-person equating, the same idea the bridge players already use between Triple-A and MLB
+within a season. What the season control keeps is the environment only. How much a player
+can change in a year (`link_sd`) is estimated from the data. The links only set each season's
+level: a complete test is still scored from that season's answers alone (no pull), and an
+incomplete test is pulled toward its own season's average, not toward the player's other
+seasons. The answer-key experiments (graded, true, contact, ...) stay single-season so their
+reliability numbers are not helped by a player's other seasons.
+
+**4. Double-A.** Double-A has no pitch tracking, so it had no xwOBA. wOBA only needs how each
+plate appearance ended, which the Stats API play-by-play has (`src/download_aa.py`). Double-A
+joins the bridge model as a third level: AA → AAA → MLB, all in one calibration, through
+players who play at two levels in the same season. A Double-A opponent with no tracked
+archetype keeps the archetype he had in Triple-A or MLB that season. Anyone else is asked the
+"average question" for his hand (the average difficulty of MLB questions with the same
+hands), and his own difficulty, which every minor-league opponent gets, does the rest.
+
+Not checked yet: v11 has unit tests (`tests/`) on small simulated data, including a test that
+the season links recover a rise in talent that the old model hides. It has not been run on
+the real data, so the numbers in the tables below are v10's.
+
+Open choices:
+
+* Aging. The links assume a returning player's ability does not drift on average from one year
+  to the next. Young players tend to improve and older players decline. If the returning group
+  leans young or old in some season, that season's level moves a little. An age-drift term would
+  fix it.
+* Park across years. One factor per venue. A park that moved its fences (Camden Yards 2022) gets
+  one blended factor. Using park-season again would handle that, at the cost of noisier factors.
+* Double-A row details are approximate (runners and outs before a PA come from the state after
+  the previous PA; the catcher is the starting catcher). See `src/download_aa.py`.
+
+## The answer keys (v10, previous): xwOBA for hitters, xFIP for pitchers
 
 Every plate appearance answers one question, with one number:
 
@@ -174,6 +248,9 @@ version is park-neutral (|r| ≤ 0.06), against 0.17 to 0.33 for raw wOBA.
 
 ## Minor leagues
 
+(v11 adds Double-A on the same scale: see [v11](#v11-official-woba-park-and-weather-in-the-question-one-scale-across-years-and-levels).
+The rest of this section describes v10.)
+
 Triple-A players take the same test: the same archetype questions, the same Graded Contact
 key, the same 0–1000 scale and scoring rule. Every Triple-A game from 2023 is included; in
 2022 only the Pacific Coast League parks and Charlotte tracked batted balls, so the other 2022
@@ -224,10 +301,17 @@ bridge they would be badly overrated. Call-ups who earn 150+ the next season bea
 git clone https://github.com/quinnpramsay/sat-baseball && cd sat-baseball
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python src/download.py 2021 2026   # Statcast pitch data, ~1 hour
-./run.sh                                     # archetypes, Graded Contact scoring, validation
-./run_minors.sh                              # Triple-A on the same scale (~3 hours)
+./run.sh                                     # weather, archetypes, scoring (v11), validation
+./run_minors.sh                              # Triple-A and Double-A on the same scale (~3 hours)
 ./serve                                      # open the website at http://localhost:8000
+.venv/bin/pip install pytest && .venv/bin/python -m pytest tests   # unit tests
 ```
+
+The first v11 run downloads game weather (`src/weather.py`, one call per level-season) and
+Double-A play-by-play (`src/download_aa.py`, one call per game, resumable). It also needs
+`players.py`, `umpires.py` and `affiliates.py` rerun with `--minors`, so Double-A players
+have bios, umpires and parent clubs (`run_minors.sh` does this). The site's text still
+describes v10; update `web/index.html` after the rerun (and add Double-A to its Level menu).
 
 `./serve` launches the website locally (`web/`). The leaderboard ranks players by the total
 or by any one section ("Rank by"), filters by team, and has a Teams view: each team's
